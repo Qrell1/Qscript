@@ -1,0 +1,201 @@
+
+struct @unaligment SystemTime {
+	int16 Year
+	int16 Month	
+	int16 DayOfWeek		 
+	int16 Day
+	int16 Hour
+	int16 Minute
+	int16 Second
+	int16 Milliseconds
+}
+
+class StopWatcher {
+	int32 Milliseconds
+	int32 Total
+    
+    void Start ()
+	{
+		this.Milliseconds = qsr.getTick()
+	}
+
+    void Stop ()
+	{
+		this.Total = qsr.getTick() - this.Milliseconds
+	}
+}
+
+class Timer {
+	int32 Total
+    int32 Bool
+
+    void Start ()
+	{
+		//Total = 0
+		//Bool = 1
+	}
+
+    void Update (int32 delta)
+	{
+		//if Bool == 1
+		//{
+		//	Total += delta
+        //}
+    }
+
+    void Stop ()
+	{
+		//Bool = 0
+	}
+}
+
+int32 SumSystemTime ()
+{
+    SystemTime sTime?
+	GetSystemTime(&sTime)
+	int32 sum = sTime.Year + sTime.Month + sTime.DayOfWeek
+	            + sTime.Day + sTime.Hour + sTime.Minute
+	            + sTime.Second + sTime.Milliseconds
+	return sum
+}
+
+void PrintSystemTime ()
+{
+	SystemTime sTime?
+	GetSystemTime(&sTime)
+	Console.endl()
+	printq @string ("Year: ")         printq @int32 (sTime.Year)        Console.endl()
+	printq @string ("Month: ")        printq @int32 (sTime.Month)       Console.endl()
+	printq @string ("DayOfWeek: ")    printq @int32 (sTime.DayOfWeek)   Console.endl()
+	printq @string ("Day: ")          printq @int32 (sTime.Day)         Console.endl()
+	printq @string ("Hour: ")         printq @int32 (sTime.Hour)        Console.endl()
+	printq @string ("Minute: ")       printq @int32 (sTime.Minute)      Console.endl()
+	printq @string ("Second: ")       printq @int32 (sTime.Second)      Console.endl()
+	printq @string ("Milliseconds: ") printq @int32 (sTime.Milliseconds)Console.endl()
+}
+
+struct QuadPart
+{
+    int32 LowPart
+    int32 HighPart
+}
+
+
+class NanoWatcher
+{
+    QuadPart _start
+    QuadPart _end
+    QuadPart _mul
+    QuadPart frequency
+    
+    void Start ()
+    {
+        this._mul.LowPart = 1000000000
+    
+        QueryPerformanceFrequency(&this.frequency)
+        QueryPerformanceCounter(&this._start)
+    }
+    
+    float GetFrame ()
+    {
+        float nanoseconds
+        QueryPerformanceCounter(&this._end)
+        asm
+        local two_pow_32 dq 4294967296.0
+        mov     ecx, [this]
+        mov     eax, dword [ecx +  QuadPart.LowPart]
+        mov     edx, dword [ecx +  QuadPart.HighPart]
+        cvtsi2sd xmm0, eax
+        cvtsi2sd xmm1, edx
+        movsd   xmm2, [two_pow_32]
+        mulsd   xmm1, xmm2
+        addsd   xmm0, xmm1
+        add     ecx, 8
+        mov     eax, dword [ecx +  QuadPart.LowPart]
+        mov     edx, dword [ecx +  QuadPart.HighPart]
+        cvtsi2sd xmm1, eax
+        cvtsi2sd xmm2, edx
+        movsd   xmm3, [two_pow_32]
+        mulsd   xmm2, xmm3
+        addsd   xmm1, xmm2
+        subsd   xmm1, xmm0
+        add     ecx, 8
+        mov     eax, dword [ecx +  QuadPart.LowPart]
+        mov     edx, dword [ecx +  QuadPart.HighPart]
+        cvtsi2sd xmm0, eax
+        cvtsi2sd xmm2, edx
+        movsd   xmm3, [two_pow_32]
+        mulsd   xmm2, xmm3
+        addsd   xmm0, xmm2
+        mulsd   xmm1, xmm0
+        add     ecx, 8
+        mov     eax, dword [ecx +  QuadPart.LowPart]
+        mov     edx, dword [ecx +  QuadPart.HighPart]
+        cvtsi2sd xmm0, eax
+        cvtsi2sd xmm2, edx
+        movsd   xmm3, [two_pow_32]
+        mulsd   xmm2, xmm3
+        addsd   xmm0, xmm2
+        divsd   xmm1, xmm0
+        cvtsd2ss xmm1, xmm1
+        movss   [nanoseconds], xmm1  // this.nanoseconds
+        asm
+        
+        QueryPerformanceFrequency(&this.frequency)
+        QueryPerformanceCounter(&this._start)
+        
+        return nanoseconds
+    }
+    
+    float Stop ()
+    {
+        float nanoseconds
+        QueryPerformanceCounter(&this._end)
+        asm
+        local two_pow_32 dq 4294967296.0
+        mov     ecx, [this]
+        mov     eax, dword [ecx + QuadPart.LowPart]
+        mov     edx, dword [ecx + QuadPart.HighPart]
+        cvtsi2sd xmm0, eax
+        cvtsi2sd xmm1, edx
+        movsd   xmm2, [two_pow_32]
+        mulsd   xmm1, xmm2
+        addsd   xmm0, xmm1
+        add     ecx, 8
+        mov     eax, dword [ecx + QuadPart.LowPart]
+        mov     edx, dword [ecx + QuadPart.HighPart]
+        cvtsi2sd xmm1, eax
+        cvtsi2sd xmm2, edx
+        movsd   xmm3, [two_pow_32]
+        mulsd   xmm2, xmm3
+        addsd   xmm1, xmm2
+        subsd   xmm1, xmm0
+        add     ecx, 8
+        mov     eax, dword [ecx + QuadPart.LowPart]
+        mov     edx, dword [ecx + QuadPart.HighPart]
+        cvtsi2sd xmm0, eax
+        cvtsi2sd xmm2, edx
+        movsd   xmm3, [two_pow_32]
+        mulsd   xmm2, xmm3
+        addsd   xmm0, xmm2
+        mulsd   xmm1, xmm0
+        add     ecx, 8
+        mov     eax, dword [ecx + QuadPart.LowPart]
+        mov     edx, dword [ecx + QuadPart.HighPart]
+        cvtsi2sd xmm0, eax
+        cvtsi2sd xmm2, edx
+        movsd   xmm3, [two_pow_32]
+        mulsd   xmm2, xmm3
+        addsd   xmm0, xmm2
+        divsd   xmm1, xmm0
+        cvtsd2ss xmm1, xmm1
+        movss   [nanoseconds], xmm1  // this.nanoseconds
+        asm
+        
+        return nanoseconds
+    }
+}
+
+defif TPLATFORM == PWIN ..2
+extern-func void QueryPerformanceFrequency(long a) from kernel
+extern-func void QueryPerformanceCounter(long a) from kernel

@@ -1,0 +1,1006 @@
+// ...Структуры...
+
+struct Array <T>
+{
+	T* Items;
+	int32 Count;
+	int32 ItemSize;
+}
+
+function Array.init(int32 size) <T>
+{
+	int32 size_t = typeof.T;
+	size_t *= size;
+	return malloc(size_t);
+}
+function new() <T>
+{
+	int32 size_t = typeof.T;
+	return malloc(size_t);
+}
+function copy(T left, T right) <T>
+{
+	int32 size = typeof.T;
+	int32 ptr
+	int32 ptrto
+    asm
+	mov eax, [left]
+	mov [ptr], eax
+	mov eax, [right]
+	mov [ptrto], eax
+    mov esi, [ptr]
+	mov edi, [ptrto]
+	mov ecx, [size]
+	shr ecx, 2
+    rep movsd
+	asm
+}
+function salloc (int32 size_t)// @T
+{
+	//int32 size_t = typeof.T
+	int32 ptr
+	asm
+	mov [ptr], esp
+	sub esp, [size_t]
+	asm
+	return ptr
+}
+function sfree (int32 size_t)// @T
+{
+	//int32 size_t = typeof.T
+	asm
+	add esp, [size_t]
+	asm
+}
+
+// Master Heap
+class HeapFiber 
+{
+    int32 heapPtr 
+    int32 endPtr
+    int32 size
+    int32 totalSize
+    
+    void init (int32 size)
+    {
+        this.size = size
+        this.heapPtr = malloc (size)
+        this.endPtr = this.heapPtr
+    }
+    int32 alloc (int32 size)
+    {
+        if this.size - this.totalSize < size return 0
+        int32 temp = this.endPtr
+        this.endPtr += size
+        this.totalSize += size
+        return temp
+    }
+    int32 falloc (int32 size)
+    {
+        int32 temp = this.endPtr
+        this.endPtr += size
+        this.totalSize += size
+        return temp
+    }
+    void free ()
+    {
+        mfree(this.heapPtr)
+    }
+}
+
+class Heap 
+{
+    PoolHeader* first
+    PoolHeader* last
+    int32 poolPtr
+    int32 maxSize
+    int32 totalSize
+    int32 items
+    int32 freeitems
+    
+    void init (int32 size, function allocator)
+    {
+        this.items = 1
+        this.maxSize = size
+        this.poolPtr = allocator(size)
+        PoolHeader* _first = this.poolPtr
+        _first.size = size
+        this.first = _first
+    }
+    void destroy ()
+    {
+        mfree(this.poolPtr)
+    }
+    
+    
+int32 malloc (int32 size)
+{
+	int32 tsize = size % 4
+    tsize = 16 - tsize
+    size += tsize
+    
+    PoolHeader* block = this.first
+    PoolHeader* block2 = this.last
+    
+    if (this.maxSize - this.totalSize < size) return 0 
+    loop
+    {
+        //block
+        if block.size == size
+        {
+            block.back.next = block.next
+            block.next.back = block.back
+       
+            block.back = 0
+            block.next = 0
+            
+            mset(block + 4, size - 4, 0)
+            
+            qsr.Pool.PoolItemCount++
+            qsr.Pool.PoolFreeBlocks--
+            qsr.Pool.PoolTotalSize += size
+            return block + 4 // смещение от size
+        }
+        if block.size > size
+        {
+            PoolHeader* offset = block + block.size - size
+            
+            offset.size = size
+            block.size -= size
+            
+            mset(offset + 4, size - 4, 0)
+            
+            this.items++
+            this.totalSize += size
+            return offset + 4
+        }
+        //block2
+        if block2.size == size
+        {
+            block2.back.next = block2.next
+            block2.next.back = block2.back
+       
+            block2.back = 0
+            block2.next = 0
+            
+            mset(block2 + 4, size - 4, 0)
+            
+            this.items++
+            this.freeitems--
+            this.totalSize += size
+            return block2 + 4 // смещение от size
+        }
+        if block2.size > size
+        {
+            PoolHeader* offset2 = block2 + block2.size - size
+            
+            offset2.size = size
+            block2.size -= size
+            
+            mset(offset2 + 4, size - 4, 0)
+            
+            this.items++
+            this.totalSize += size
+            return offset2 + 4
+        }
+        block = block.next
+        block2 = block2.back
+        if block == 0 || block2 == 0 break
+        if block == block2 break
+    }
+    
+    Console.getch()
+    return 0
+}
+void mfree (int32 ptr)
+{
+	PoolHeader* block = ptr - 4
+    int32 size = block.size
+    
+    PoolHeader* next = this.first
+    PoolHeader* back = 0
+    int32 flag = 0
+    
+    block.next = 0
+    block.back = 0
+    
+    enumerator int32 i, this.freeitems
+    {
+        if next > block
+        {
+            if next == this.first this.first = block 
+            block.next = next
+            block.back = next.back
+            if next.back != 0
+                next.back.next = block
+            next.back = block
+            flag = 1
+            break
+        }
+        
+        if next.next == 0 break
+        next = next.next
+    }
+    if flag == 0
+    {
+        this.last.next = block
+        block.back = this.last
+        lastPoolHeader = block
+    }
+
+    back = block.back
+    next = block.next
+    //block - back.size == back
+
+    if back != 0 && back + back.size == block//block - back.size == block
+    {
+        back.size += block.size
+        back.next = block.next
+
+        asm
+        mov edx, [block]
+        mov ebx, edx
+        //lea ebx, [edx + PoolHeader.size]
+        mov dword [ebx], 0
+        add ebx, 4
+        mov dword [ebx], 0 
+        add ebx, 4
+        mov dword [ebx], 0
+        asm
+        
+        if block == this.last this.last = back
+        
+        block = back
+        this.freeitems--
+    }
+
+    if next != 0 && next - next.size == block
+    {
+        block.size += next.size
+        block.next = next.next
+        
+        asm
+        mov edx, [next]
+        mov ebx, edx
+        //lea ebx, [edx + PoolHeader.size]
+        mov dword [ebx], 0
+        add ebx, 4
+        mov dword [ebx], 0 
+        add ebx, 4
+        mov dword [ebx], 0
+        asm
+        this.freeitems--
+    }
+    
+    this.freeitems++
+    this.items--
+    this.totalSize -= size
+}
+}
+
+//struct Nums <T>
+//{
+	//T* Items;
+	//int32 Count;
+	//int32 ItemSize;
+//}
+
+
+// ...Функции...
+
+//void printq(int32 data) <T>
+//{
+//	int32 format = 1;
+//	T form; 
+//	asm
+//	mov [form], 250
+//	add [form], 10
+//	jc .trueP
+//	jmp .falseP
+//	.trueP:
+//	mov [format], 0
+//	.falseP:
+//	asm
+//	
+//	if format == 0
+//	{
+//		asm
+//		mov eax, [data];
+//		asm
+//		qsr.printf(eax);
+//	}
+//	if format == 1
+//	{
+//		asm
+//		cmp [data], 0
+//		jne .falseD
+//		asm
+//		qsr.printf("0");
+//		asm
+//        .falseD:
+//		asm
+//		qsr.printva(data);
+//	}
+//}
+
+void print (string* value) printq @string (value)
+void print (int32   value) printq @int32  (value)
+void print (float   value) printq @float  (value)
+void print (byte    value) printq @byte   (value)
+
+    
+int32 printq(T data) @T
+{
+    typeif T int32
+    {
+        qsr.printva (data)
+        if (data == 0) qsr.p_printf("0")
+        return data
+    }
+    typeif T string
+    {
+        string* temp = data
+        qsr.p_printf (temp)
+        return data
+    }
+    typeif T byte
+    {
+        int32 _data = @int32 data
+        qsr.printva (_data)
+        if (_data == 0) qsr.p_printf("0")
+        return _data
+    }
+    typeif T float
+    {
+        int32 intBody
+        int32 floatBody
+        float constFloat = 100000f
+        asm
+        mov eax, [data]
+        movd xmm0, eax
+        cvttss2si eax, xmm0
+        mov [intBody], eax
+        cvtsi2ss xmm1, eax
+        subss xmm0, xmm1
+        movss xmm1, [constFloat]
+        mulss xmm0, xmm1
+        cvttss2si eax, xmm0
+        mov [floatBody], eax
+        asm
+        qsr.printva(intBody)
+        if (intBody == 0) qsr.p_printf("0")
+        qsr.p_printf(",")
+        qsr.printva(floatBody)
+        if (floatBody == 0) qsr.p_printf("0")
+    }
+}
+void printm(string* data)
+{
+    qsr.p_printf (data)
+    mfree(data)
+}
+
+void qsr.PoolPrint()
+{
+	printq @string ("\nPoolPtr = ")        printq @int32 (qsr.Pool.PoolPtr)
+	printq @string ("\nPoolTotalSize = ")  printq @int32 (qsr.Pool.PoolTotalSize)
+    printq @string ("\nPoolMaxSize = ")    printq @int32 (qsr.Pool.PoolMaxSize)
+	printq @string ("\nPoolItemCount = ")  printq @int32 (qsr.Pool.PoolItemCount)
+    printq @string ("\nPoolFreeBlocks = ") printq @int32 (qsr.Pool.PoolFreeBlocks)
+}
+
+struct ListNode @T
+{
+    ListNode* @T next
+    T value
+}
+
+class List @T
+{
+    int32 Count
+    int32 Memory
+    int32 ItemSize
+
+    ListNode* @T Last
+    ListNode* @T First
+    
+    void init ()
+    {
+    //    this          = malloc (typeof.List @T)
+        this.Count    = 0
+        this.Memory   = 0
+        this.ItemSize = 0
+    }
+    void add (T* value)
+    {
+        int32 count = this.Count
+        int32 size = typeof.ListNode @T//typeof.T + 4
+        
+        if (count == 0)
+        {
+            this.Last = malloc(size)
+            //this.Last.value = value
+            //copy @T (value, this.Last.value)
+            mcopy (value, &this.Last.value, typeof.T)
+            this.First = this.Last
+        } else {
+            ListNode* @T newNode = malloc(size)
+            //newNode.value = value
+            mcopy (value, &newNode.value, typeof.T)
+            this.Last.next = newNode
+            this.Last = newNode
+        }
+        this.Count += 1
+    }
+    void removeFromValuePtr(T* value)
+    {
+        ListNode* @T next = this.First
+        ListNode* @T oldnext = this.First
+        loop
+        {
+            if &next.value == value
+            {
+                oldnext.next = next.next
+                mfree(next)
+                break
+            }
+            
+            oldnext = next
+            next = next.next
+            if next == 0 break
+        }
+    }
+    void remove (int32 index)
+    {
+        ListNode* @T node
+        ListNode* @T right
+        
+        if (index == 0 && this.Count == 1)
+        {
+            this.deleteItem(this.First)
+            this.First = 0
+            this.Count -= 1
+            return void
+        }
+        if (index == 0)
+        {
+            node = this.First.next
+            this.deleteItem(this.First)
+            this.First = node
+            this.Count -= 1
+            return void
+        }
+        if (index + 1 == this.Count)
+        {
+            node = this.getNode(index - 1)
+            node.next = 0
+            this.deleteItem(this.Last)
+            this.Last = node
+            this.Count -= 1
+            return void
+        }
+
+        node = this.getNode(index - 1)
+        right = this.getNode(index + 1)
+        this.deleteItem(this.getNode(index))
+        node.next = right
+        this.Count -= 1
+    }
+    void clear ()
+    {
+        ListNode* @T old = this.First
+        ListNode* @T node
+        
+        enumerator int32 i, this.Count
+        {
+            node = old.next
+            mfree(old)
+            old = node
+        }
+    }
+    void deleteItem (ListNode* @T node)
+    {
+        mfree(node.value)
+        mfree(node)
+    }
+    T get (int32 index)
+    {
+        ListNode* @T node = this.First
+        T* value
+        
+        enumerator int32 i, index
+        {
+            node = node.next
+        }
+        value = &node.value
+        
+        return value
+    }
+    T* getp (int32 index)
+    {
+        ListNode* @T node = this.First
+        T* value
+        
+        enumerator int32 i, index
+        {
+            node = node.next
+        }
+        value = &node.value
+        
+        return value
+    }
+
+    ListNode* @T startIter
+
+    void setIter()
+    {
+        this.startIter = this.First
+    }
+    T* next()
+    {
+        if this.startIter == 0 return 0
+        T* result = &this.startIter.value
+        this.startIter = this.startIter.next
+        return result
+    }
+    void for_each (function callback)
+    {
+        T* next
+        this.setIter()
+        loop
+        {
+            next = this.next()
+            if next == 0 break
+            callback(next)
+        }
+    }
+
+    ListNode* @T getNode (int32 index)
+    {
+        ListNode* @T node = this.First
+        
+        enumerator int32 i, index
+        {
+            node = node.next
+        }
+        return node
+    }
+}
+
+struct VectorNullValue
+{
+    int32 id   
+}
+
+int32 VectorGet (int32 id, Vector* @VectorNullValue vector)
+{
+    int32 sector = id >> 16
+    int32 i = sector
+    int32 count = id & 0xFFFF
+    VectorSector* next = vector.First
+    loop
+    {
+        if i == 0 break
+        next = next.next
+        i--
+    }
+    int32 element = next + typeof.VectorSector
+    element += (count-1) * vector.ItemSize
+    return element
+}
+
+struct VectorSector
+{
+    VectorSector* next
+    int32      id
+    int32      count
+    int32      nextid
+    // DATA...
+}
+const VectorSectorSize = 512
+class Vector @T
+{
+    int32 Count
+    VectorSector* Memory
+    int32 Offset
+    VectorSector* First
+    int32 ItemSize
+    int32 TotalCount
+    T* Free
+    
+    VectorSector* IterSector
+    int32 IterOffset
+    int32 IterI
+    
+    void init ()
+    {
+        this.Count    = 0
+        this.Memory   = malloc (VectorSectorSize * typeof.T + typeof.VectorSector)
+        this.Memory.next  = 0
+        this.Memory.id    = 0
+        this.Memory.count = 0
+        this.Offset   = this.Memory + typeof.VectorSector
+        this.First    = this.Memory
+        this.Free     = 0
+        this.ItemSize = typeof.T
+        this.TotalCount = 0
+    }
+    int32 add (T* value)
+    {
+        int32 count = this.Count
+        int32 retid
+       
+        int32 newNode = this.Offset
+        int32 offset = this.Memory
+        int32 flag = 0
+        int32 i = 0
+        
+        T* free = this.Free
+        
+        if free != 0 {
+            int32 tfree
+            int32 id
+            asm
+            mov eax, [free]
+            mov ebx, [eax]
+            add eax, 4
+            mov [tfree], ebx
+            mov ebx, [eax]
+            mov [id], ebx
+            asm
+            if tfree != 0 this.Free = tfree
+            else this.Free = 0
+            flag = id
+        } else-if (this.Memory.count >= VectorSectorSize) {
+            int32 next
+            asm
+            mov eax, [this.Memory.next]
+            mov [next], eax
+            asm
+            VectorSector* newSector = malloc (VectorSectorSize * typeof.T + typeof.VectorSector)
+            newSector.id = 0
+            newSector.next = 0
+            newSector.nextid = 0
+            asm
+            mov ebx, [newSector]
+            mov [this.Memory.next], ebx
+            mov ebx, [newSector]
+            mov [this.Memory], ebx
+            asm
+            this.Offset = newSector + typeof.VectorSector
+            newNode = this.Offset
+            this.Count += 1
+        }
+        if flag != 0
+        {
+            mcopy (value, free, typeof.T)
+            //retid = this.Count << 16
+            //retid = retid | this.Memory.nextid + 1
+            value = free
+            value.id = flag
+            this.Memory.count += 1
+            this.TotalCount += 1
+            return flag
+        }
+        retid = this.Count << 16
+        retid = retid | (this.Memory.nextid + 1)
+        
+        value.id = retid
+        newNode = this.Offset
+        mcopy (value, newNode, typeof.T)
+        
+        this.Offset += typeof.T
+        this.Memory.count += 1
+        this.Memory.nextid += 1
+        this.TotalCount += 1
+        
+        return retid
+    }
+    void remove (int32 index) 
+    {
+        int32 sector = index >> 16
+        int32 i = sector
+        int32 count = index & 0xFFFF
+        VectorSector* next = this.First
+        loop
+        {
+            if i == 0 break
+            next = next.next
+            i--
+        }
+        T* element = next + typeof.VectorSector
+        element += (count-1) * this.ItemSize
+        if this.Free != 0
+        {
+            asm
+            mov ebx, [element.id]
+            mov eax, [element]
+            add eax, 4
+            mov [eax], ebx
+            asm
+            element.id = this.Free
+            this.Free = element
+        } else 
+        {
+            asm
+            mov ebx, [element.id]
+            mov eax, [element]
+            add eax, 4
+            mov [eax], ebx
+            asm
+            element.id = 0
+            this.Free = element
+        }
+        this.Memory.count -= 1
+        this.TotalCount -= 1
+    }
+    void clear ()
+    {
+        VectorSector* next = this.First
+        loop
+        {
+            int32 oldnext = next
+            next = next.next
+            if oldnext != this.First mfree(oldnext)
+            if next == 0 break
+        }
+        this.First.next = 0
+        this.First.id   = 0
+        this.First.count = 0
+        this.First.nextid = 0
+        this.Count = 0
+        this.Free = 0
+        this.Offset = this.First + typeof.VectorSector
+        this.Memory = this.First
+    }
+    T* get (int32 id)
+    {
+        int32 sector = id >> 16
+        int32 i = sector
+        int32 count = id & 0xFFFF
+        VectorSector* next = this.First
+        loop
+        {
+            if i == 0 break
+            next = next.next
+            i--
+        }
+        T* element = next + typeof.VectorSector
+        element += (count-1) * this.ItemSize//typeof.T
+        return element
+    }
+    void setIter ()
+    {
+        this.IterSector = this.First
+        this.IterOffset = this.IterSector + typeof.VectorSector
+        this.IterI = 0
+    }
+    T* next ()
+    {
+        .start:
+        T* next = this.IterOffset
+
+        this.IterOffset += this.ItemSize//typeof.T
+        this.IterI++
+        
+        if this.IterI >= VectorSectorSize
+        {
+            //this.IterSector = this.IterSector.next
+            asm
+            mov eax, [this.IterSector.next]
+            mov [this.IterSector], eax
+            asm
+            if this.IterSector == 0
+            {
+                return 0
+            } else {
+                this.IterOffset = this.IterSector + typeof.VectorSector
+                this.IterI = 0
+            }
+        }
+
+        if next.id == 0 jump start
+        
+        if next.id >= VectorSectorSize*2 return 0
+        return next
+    }
+    T* nnext ()
+    {
+        .start:
+        int32 it = this.IterOffset
+        int32 i = this.IterI
+        T* next = it
+
+        it += this.ItemSize//typeof.T
+        i++
+        
+        if i >= VectorSectorSize
+        {
+            //this.IterSector = this.IterSector.next
+            asm
+            mov eax, [this.IterSector.next]
+            mov [this.IterSector], eax
+            asm
+            if this.IterSector == 0
+            {
+                return 0
+            } else {
+                it = this.IterSector + typeof.VectorSector
+                i = 0
+            }
+        }
+
+        if next.id == 0 jump start
+        
+        if next.id >= VectorSectorSize*2 return 0
+        return next
+    }
+    
+    void for_each(function callback)
+    {
+        this.IterSector = this.First
+        this.IterOffset = this.IterSector + typeof.VectorSector
+        this.IterI = 0
+        
+        loop
+        {
+            T* next = this.IterOffset
+            this.IterOffset += this.ItemSize//typeof.T
+            this.IterI++
+        
+            if this.IterI >= VectorSectorSize
+            {
+                asm
+                mov eax, [this.IterSector.next]
+                mov [this.IterSector], eax
+                asm
+                if this.IterSector == 0
+                {
+                    return void
+                } else {
+                    this.IterOffset = this.IterSector + typeof.VectorSector
+                    this.IterI = 0
+                }
+            }
+            
+            if next == 0 return void
+            if next.id == 0 || next.id >= VectorSectorSize*2 continue
+            callback(next)
+        }
+    }
+    
+    T* any(function callback)
+    {
+        this.IterSector = this.First
+        this.IterOffset = this.IterSector + typeof.VectorSector
+        this.IterI = 0
+        
+        loop
+        {
+            T* next = this.IterOffset
+            this.IterOffset += this.ItemSize//typeof.T
+            this.IterI++
+        
+            if this.IterI >= VectorSectorSize
+            {
+                asm
+                mov eax, [this.IterSector.next]
+                mov [this.IterSector], eax
+                asm
+                if this.IterSector == 0
+                {
+                    return 0
+                } else {
+                    this.IterOffset = this.IterSector + typeof.VectorSector
+                    this.IterI = 0
+                }
+            }
+            
+            if next == 0 return 0
+            if next.id == 0 || next.id >= VectorSectorSize*2 continue
+            if callback(next) == 1 return next
+        }
+        return 0
+    }
+}
+
+
+struct MapNode @T, @Q
+{
+    MapNode* @T, @Q next
+    T key
+    Q value
+}
+
+class Map @T, @Q
+{
+    int32 Count
+    int32 Memory
+    int32 ItemSiz
+
+    ListNode* @T, @Q Last
+    ListNode* @T, @Q First
+    
+    void init ()
+    {
+        printq @string ("\n[List] On Init!\n")
+    }
+    void add (T key, Q value)
+    {
+        int32 count = this.Count
+        if (count == 0)
+        {
+            this.Last = malloc(8)
+            this.Last.value = value
+            this.First = this.Last
+        } else {
+            ListNode* @T newNode = malloc(8)
+            newNode.value = value
+            this.Last.next = newNode
+            this.Last = newNode
+        }
+        this.Count += 1
+    }
+    void removeat (int32 index)
+    {
+        ListNode* @T, @Q node
+        ListNode* @T, @Q right
+        ListNode* @T, @Q root
+        
+        if (index == 0 && this.Count == 1)
+        {
+            this.First = 0
+            this.Count -= 1
+        }
+        if (index == 0)
+        {
+            node = this.getNode(1)
+            this.deleteItem(root)
+            this.First = node
+            this.Count -= 1
+            return void
+        }
+        if (index + 1 == this.Count)
+        {
+            node = this.getNode(index - 1)
+            node.next = 0
+            this.deleteItem(root)
+            this.Last = node
+            this.Count -= 1
+            return void
+        }
+
+        node = this.getNode(index - 1)
+        right = this.getNode(index + 1)
+        this.deleteItem(root)
+        node.next = right
+        this.Count -= 1
+    }
+    void deleteItem (ListNode* @T node)
+    {
+        
+    }
+    //T get (int32 index)
+    //{
+    //    ListNode* @T node = this.First
+    //    T value = node.value
+    //    
+    //    enumerator int32 i, index
+    //    {
+    //        node = node.next
+    //    }
+    //    value = node.value
+    //    
+    //    return value
+    //}
+    ListNode* @T getNode (int32 index)
+    {
+        ListNode* @T node = this.First
+        
+        enumerator int32 i, index
+        {
+            node = node.next
+        }
+        return node
+    }
+}

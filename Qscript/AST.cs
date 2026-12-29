@@ -70,6 +70,10 @@ namespace Qscript
         public Dictionary<string, string> operationFunctionGet = new Dictionary<string, string>();
         public Dictionary<string, string> operationCounter = new Dictionary<string, string>();
 
+        public Dictionary<string, int> enumsLens = new Dictionary<string, int>();
+
+        public Dictionary<string, CommonNode> queueStructs = new Dictionary<string, CommonNode>();
+
         public List<string> interruptionsFuncs = new List<string>();
 
         public ProgramNode(NT type, Token token) : base(type, token)
@@ -146,14 +150,14 @@ namespace Qscript
         LAMBDA, STRUCT, CLASS, ENUM, VIRTUAL, OVERRIDE,
         DEFINE, TYPEDEF, TYPEIF,
         CONST, SECTION, NATIVE, INLINE, ASMINLINE, OPERATOR,
-        SIZEOF, TYPEOF, IN, MODIFIER,
-        BOOL, VAR, CHAR, ASTRING, STRING,
+        SIZEOF, TYPEOF, ENUMOF, IN, MODIFIER,
+        BOOL, VAR, CHAR, ASTRING, STRING, CSTRING,
         LPAR, RPAR, PARS, LFIG, RFIG, LK, RK, LKN, RKN,
         SPACE, TAB, N, PS, TS, TSS,
         NULL,
         // NT чисто NT без перевода обратно в TT
         ROOT, 
-        ALLOCMEMSTATICOBJECT, ALLOCAGREGATE, REFVAR, BODY, OFFSETBODY, BBODY,
+        ALLOCMEMSTATICOBJECT, ALLOCAGREGATE, REFVAR, BODY, OFFSETBODY, BBODY, STATICARRAY, COUNTERARRAY,
         BINOPER, FLOATBINOPER,
         FUNC,  CALL,
         CMP,

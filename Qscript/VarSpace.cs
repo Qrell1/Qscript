@@ -66,13 +66,12 @@ namespace Qscript
 
         public void OpenSpace()
         {
-            if (VarsSpaces.Count != 0) VarsSpaces.Push(new Dictionary<string, CommonNode>());
-            else VarsSpaces.Push(new Dictionary<string, CommonNode>());
+            VarsSpaces.Push(new Dictionary<string, CommonNode>());
         }
 
         public void CloseSpace ()
         { 
-            if (VarsSpaces.Count != 0) VarsSpaces.Pop();
+            VarsSpaces.Pop();
         }
 
         public CommonNode GetType(string key)
@@ -87,7 +86,7 @@ namespace Qscript
             }
 
             if (VarsData.ContainsKey(key)) return VarsData[key];
-            Console.WriteLine("Null " + key);
+            //Console.WriteLine("Null " + key);
             return null;
         }
         public string GetTypeValue(string key)

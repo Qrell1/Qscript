@@ -1,0 +1,617 @@
+Vector @Node nodes? // buffer for nodes
+HeapFiber anodes?
+Token* tokenwork
+Vector* @Token parsetokens
+ProgramNode ast?
+
+struct ProgramNode
+{
+    Vector* @Node* nodes
+
+    List @string* externStructs
+    StrMap @Node* resultFunc
+    StrMap @Node* typesArgsFunc
+    List @string* functionFromPtr
+}
+
+void parse(Vector @Token tokens)
+{
+    function tages[100]
+    tages[TT.IF] = &()parseIf
+    tages[TT.DEFIF] = &()parseDefif
+    tages[TT.REGDECL] = &()parseRegDecl
+    tages[TT.USING] = &()parseUsing
+    tages[TT.NAMESPACE] = &()parseNamespace
+    tages[TT.EXTERN] = &()parseExtern
+    tages[TT.EXTERNFUNC] = &()parseExternFunc
+    tages[TT.EXTERNLIBRARY] = &()parseExternLibrary
+    tages[TT.ASM] = &()parseAsm
+    tages[TT.RETURN] = &()parseReturn
+    tages[TT.BREAK] = &()parseBreak
+    tages[TT.CONTINUE] = &()parseContinue
+    tages[TT.JMP] = &()parseJmp
+    tages[TT.LOOP] = &()parseLoop
+    tages[TT.ITER] = &()parseIter
+    tages[TT.FOR] = &()parseFor
+    tages[TT.WHILE] = &()parseWhile
+    tages[TT.ENUMERATOR] = &()parseEnumeration
+    tages[TT.REPT] = &()parseRept
+    tages[TT.LAMBDA] = &()parseLambda
+    tages[TT.STRUCT] = &()parseStruct
+    tages[TT.CLASS] = &()parseClass
+    tages[TT.ENUM] = &()parseEnum
+    tages[TT.TYPEIF] = &()parseTypeif
+    tages[TT.CONST] = &()parseConst
+    tages[TT.NATIVE] = &()parseTypeif
+    tages[TT.INLINE] = &()parseInline
+    tages[TT.ASMINLINE] = &()parseAsminline
+    tages[TT.OPERATOR] = &()parseOperator
+    tages[TT.VAR] = &()parseVar
+
+    nodes.init()
+    anodes.init(typeof.Node * 4 * tokens.TotalCount)
+
+    parsetokens = tokens
+
+	Token* token
+	tokens.setIter()
+
+	loop
+	{
+		token = tokens.next()
+
+		// ...
+
+        function funcparse = tages[token.type]
+        if funcparse == 0 print("\nSyntaxError неизвесный токен: "), print(token.value)
+        else funcparse()
+	}
+}
+
+// helpers
+bool peek(TT type)
+{
+    if tokenwork.type != type return false
+    return true
+}
+bool npeek(TT type)
+{
+    Token* temp = parsetokens.nnext()
+    if tokenwork.type != type return false
+    return true
+}
+void expect(TT type)
+{
+    if tokenwork.type != type print("\nSyntaxError неверный токен: "), print(tokenwork.value), read_lineq()
+}
+void skipx()
+{
+    tokenwork = parsetokens.next()
+    if tokenwork == 0 print("\nSyntaxError неожиданное завершение токенов."), read_lineq()
+}
+void skip()
+{
+    tokenwork = parsetokens.next()
+}
+Token* takex()
+{
+    Token* result = tokenwork
+    tokenwork = parsetokens.next()
+    if tokenwork == 0 print("\nSyntaxError неожиданное завершение токенов."), read_lineq()
+    return result
+}
+Token* nnext()
+{
+    return parsetokens.nnext()
+}
+Token* take()
+{
+    Token* result = tokenwork
+    tokenwork = parsetokens.next()
+    return result
+}
+Node* createnode(TT type, Token* token)
+{
+    Node* node = anodes.falloc(typeof.Node)
+    node.type = type
+    node.token = token
+    return node
+}
+
+void syntaxerror(string* message, Token* token)
+{
+    print(message)
+    print(" Token: ")
+    print(token.value)
+    read_lineq()
+}
+
+Node* tryParseVarPath(Node* varNode)
+{
+    loop
+    {
+        if peek(TT.TS) == 0 break
+        skipx() expect(TT.VAR)
+        Token* next = take()
+        int32 len = qsr.len_string(varNode.token.value)*2
+        mcopy(".", varNode.token.value+len, 2)
+        mcopy(next.value, varNode.token.value+len+2, qsr.len_string(next.value)*2+2)
+    }
+    return varNode
+}
+
+void parseIf() {}
+void parseDefif() {}
+void parseRegDecl() {}
+void parseUsing() {}
+void parseNamespace() {}
+
+Node* parseExtern() 
+{
+    Node* externNode = createnode(TT.EXTERN, takex())
+    if peek(TT.STRUCT)
+    {
+        Node* structNode = parseStruct(1)
+        ast.externStructs.add(structNode.value)
+        return structNode
+    }
+    if peek(TT.VAR) && strif(tokenwork.value, "function")
+    {
+        skipx() expect(TT.VAR)
+        Node* typeNode = createnode(NT.TYPE, takex())
+        expect(TT.VAR)
+        Node* varNode = createnode(NT.FUNC, takex())
+        varNode = tryParseVarPath(varNode)
+        varNode.a = typeNode
+        Node* args = parseVarWTypeSignature()
+        
+        if strif(typeNode.token.value, "void")
+            ast.resultFunc.add(varNode.token.value, 0)
+        else ast.resultFunc.add(varNode.token.value, typeNode)
+
+        ast.typesArgsFunc.add(varNode.token.value, args)
+        ast.functionFromPtr.add(varNode.token.value)
+    }
+}
+void parseExternFunc() {}
+void parseExternLibrary() {}
+
+void parseAsm() {} // TODO: Add in lexer
+void parseReturn() {}
+void parseBreak() {}
+void parseContinue() {}
+void parseJmp() {}
+
+void parseLoop() {}
+void parseIter() {}
+void parseFor() {}
+void parseWhile() {}
+void parseEnumeration() {}
+void parseRept() {}
+void parseLambda() {}
+void parseStruct() {}
+void parseClass() {}
+void parseEnum() {}
+
+void parseTypeif() {}
+void parseConst() {}
+void parseInline() {}
+void parseAsminline() {}
+void parseOperator() {}
+
+Node* parseVarWTypeSignature() {} // func signature
+
+Node* parseFormula(Node* leftOper, bool cmp)
+{
+    Node* buffer
+    Node* left
+
+    left = leftOper
+    if leftOper == 0
+        left = parseTerm(cmp)
+
+    Token* operatorNode
+    if strif(tokenwork.value, "&&") || strif(tokenwork.value, "||")
+        operatorNode = takex()
+
+    loop
+    {
+        if operatorNode == 0 break
+
+        Node* right = parseTerm(cmp)
+        buffer = left
+
+        left = anodes.falloc(typeof.Node)
+        left.token = operatorNode
+        left.type = NT.CMP
+        left.a = buffer
+        left.b = right
+
+        operatorNode = 0
+        if strif(tokenwork.value, "&&") || strif(tokenwork.value, "||")
+            operatorNode = takex()
+    }
+
+    return left
+}
+Node* parseTerm (bool cmp) 
+{
+    Node* buffer
+    Node* left = parseTerm2()
+    Token* operatorNode
+
+    loop
+    {
+        if strif(tokenwork.value, "==") 
+        || strif(tokenwork.value, "!=")
+        || strif(tokenwork.value, "<=")
+        || strif(tokenwork.value, ">=")
+        || strif(tokenwork.value, "<" )
+        || strif(tokenwork.value, ">" )
+            operatorNode = takex() else break
+
+        Node* right = parseTerm2()
+        buffer = left
+
+        left = anodes.falloc(typeof.Node)
+        left.token = operatorNode
+        left.type = NT.CMP
+        left.a = buffer
+        left.b = right
+    }
+
+    if operatorNode == 0 && cmp == 1
+    {
+        buffer = left
+        Token* temp = anodes.falloc(typeof.Token)
+        temp.pos = left.token.pos
+        temp.value = "()"
+        temp.type = TT.NULL
+        left = anodes.falloc(typeof.Node)
+        left.type = NT.CMP
+        left.token = temp
+    }
+
+    return left
+}
+Node* parseTerm2 () 
+{
+    Node* buffer
+    Node* left = parseTerm3()
+    Token* operatorNode
+
+    loop
+    {
+        if strif(tokenwork.value, "+") 
+        || strif(tokenwork.value, "-")
+            operatorNode = takex() else break
+
+        Node* right = parseTerm3()
+        buffer = left
+
+        left = anodes.falloc(typeof.Node)
+        left.token = operatorNode
+        left.type = NT.BINOPER
+        left.a = buffer
+        left.b = right
+    }
+
+    return left
+}
+Node* parseTerm3 () 
+{
+    Node* buffer
+    Node* left = parsePar()
+    Token* operatorNode
+
+    loop
+    {
+        if strif(tokenwork.value, "*")
+        || strif(tokenwork.value, "/")
+        || strif(tokenwork.value, "%")
+        || strif(tokenwork.value, "|")
+        || strif(tokenwork.value, "&")
+        || strif(tokenwork.value, "<<")
+        || strif(tokenwork.value, ">>")
+            operatorNode = takex() else break
+
+        Node* right = parsePar()
+        buffer = left
+
+        left = anodes.falloc(typeof.Node)
+        left.token = operatorNode
+        left.type = NT.BINOPER
+        left.a = buffer
+        left.b = right
+    }
+
+    return left
+}
+Node* parsePar()
+{
+    Token* temp
+
+    if strif(tokenwork.value, "@")
+        temp = takex(), if peek(TT.VAR)
+        {
+            Node* typeOp = createnode(NT.TYPEOPER, take())
+            Node* parNode = parsePar()
+            typeOp.a = parNode
+            return typeOp
+        }
+    else syntaxerror("после @ должно идти название")
+
+    if peek(TT.LPAR)
+    {
+        skipx()
+        if peek(TT.VAR) && npeek(TT.RPAR)
+        {
+            Node* typeOper = anodes.falloc(typeof.Node)
+            typeOper.token = takex()
+            typeOper.type = NT.TYPEOPER
+            skip()
+            return typeOper
+        }
+        Node* node = parseFormula(0,0)
+        if peek(TT.RPAR) == 0
+            syntaxerror("Ожидалась закрывающая скобка", take())
+        skip()
+        return node
+    }
+
+    return parseLiteral()
+}
+
+Node* parseLiteral()
+{
+    Token* token = take()
+    Node* tempnode
+    
+    if peek(TT.LK)
+    {
+        Node* offsetNode
+        Node* varNode = anodes.falloc(typeof.Node)
+        varNode.token = token
+        varNode.type = NT.VAR
+        loop
+        {
+            if peek(TT.LK) == 0 break
+            offsetNode = anodes.falloc(typeof.Node)
+            offsetNode.type = NT.OFFSET
+            offsetNode.token = takex()
+            offsetNode.a = parseFormula()
+            offsetNode.b = varNode
+            expect(TT.RK) skip()
+            varNode = offsetNode
+        }
+        return offsetNode
+    }
+
+    if token.type == TT.LFIG
+    {
+        return parseOffsetBody(token)
+    }
+
+    Node* unarNode
+
+    if strif(token.value, "-")
+    {
+        if peek(TT.NUMBER)
+        {
+            Token* number = take()
+            number.value -= 2
+            mcopy("-", number.value, 2)
+            return createnode(NT.NUMBER, number)
+        }
+        if peek(TT.FLOAT)
+        {
+            Token* float = take()
+            float.value -= 2
+            mcopy("-", float.value, 2)
+            return createnode(NT.FLOAT, float)
+        }
+        if peek(TT.VAR)
+        {
+            unarNode = createnode(NT.PREUNAROPER, token)
+            tempnode = parseLiteral()
+            unarNode.a = tempnode
+            return unarNode
+        }
+        if peek(TT.LPAR)
+        {
+            unarNode = createnode(NT.PREUNAROPER, token)
+            tempnode = parsePar()
+            unarNode.a = tempnode
+            return unarNode
+        }
+    }
+
+    if strif(token.value, "!")
+    {
+        if peek(TT.FLOAT)
+        {
+            unarNode = createnode(NT.PREUNAROPER, token)
+            tempnode = createnode(NT.FLOAT, take())
+            unarNode.a = tempnode
+            return unarNode
+        }
+        if peek(TT.VAR)
+        {
+            unarNode = createnode(NT.PREUNAROPER, token)
+            tempnode = parseLiteral()
+            unarNode.a = tempnode
+            return unarNode
+        }
+        if peek(TT.LPAR)
+        {
+            unarNode = createnode(NT.PREUNAROPER, token)
+            tempnode = parseFormula(0,0)
+            unarNode.a = tempnode
+            return unarNode
+        }
+    }
+
+    if token.type == TT.PREFIX && (
+        strif(token.value, "++")
+        || strif(token.value, "--")
+    ){
+        unarNode = createnode(NT.PREUNAROPER, token)
+        expect(TT.VAR)
+        tempnode = createnode(NT.VAR, take())
+        tempnode = tryParseVarPath(tempnode)
+        unarNode.a = tempnode
+        return unarNode
+    }
+
+    Node* addr
+    Token* temptoken
+    if strif(token.value, "&")
+    {
+        addr = createnode(NT.ADDRESS, token)
+        if strif(tokenwork.value, "!")
+        {
+            skipx() expect(TT.VAR)
+            tempnode = createnode(NT.JMP)
+            tempnode = tryParseVarPath(tempnode)
+        }
+        temptoken = nnext()
+        if tokenwork.type == TT.LPAR
+        && temptoken.type == TT.RPAR
+        {
+            skipx() skipx()
+            tempnode = createnode(NT.CALLADDRESS, take())
+            tempnode = tryParseVarPath(tempnode)
+            addr.a = temptoken
+            return addr
+        }
+        expect(TT.VAR)
+        tempnode = createnode(NT.VAR, take())
+        tempnode = tryParseVarPath(tempnode)
+        addr.a = tempnode
+        return addr
+    }
+
+    if token.type == TT.ENUMOF
+    {
+        expect(TT.TS) skipx() expect(TT.VAR)
+        tempnode = createnode(NT.ENUMOF, take())
+        return tempnode
+    }
+    if token.type == TT.SIZEOF
+    {
+        Node* sizeofNode = createnode(NT.SIZEOF, token)
+        expect(TT.TS) skipx() expect(TT.VAR)
+        tempnode = createnode(NT.VAR, take())
+        tempnode = tryParseVarPath(tempnode)
+        sizeofNode.a = tempnode
+        return sizeofNode
+    }
+    if token.type == TT.TYPEOF
+    {
+        Node* typeofNode = createnode(NT.TYPEOF, token)
+        expect(TT.TS) skipx() expect(TT.VAR)
+        tempnode = createnode(NT.TYPE, take())
+        tempnode = tryParseVarPath(tempnode)
+        Node* declarator = parseDeclarator()
+        if declarator != 0 tempnode.a = declarator
+        typeofNode.a = tempnode
+        return sizeofNode
+    }
+
+    if token.type == TT.VAR
+    {
+        tempnode = createnode(NT.VAR, token)
+        tempnode = tryParseVarPath(tempnode)
+
+        if peek(TT.LPAR)
+        {
+            tempnode.type = NT.CALL
+            tempnode = parseCall(tempnode)
+            return tempnode
+        }
+        if strif(tokenwork.value, "@")
+        {
+            tempnode.type = NT.CALL
+            tempnode = parseCall(tempnode)
+            return tempnode
+        }
+        if peek(TT.LK)
+        {
+            Node* offsetNode2
+            loop 
+            {
+                if peek(TT.LK) == 0 break
+                offsetNode2 = createnode(NT.OFFSET, takex())
+                offsetNode2.a = parseFormula(0,0)
+                expect(TT.RK) skip()
+                offsetNode2.b = tempnode
+                tempnode = offsetNode2
+            }
+        }
+
+        if peek(TT.PREFIX) && (
+            strif(tokenwork.value, "++")
+            || strif(tokenwork.value, "||")
+        ) {
+            unarNode = createnode(NT.POSTUNAROPER, take())
+            unarNode.a = tempnode
+            return unarNode
+        }
+
+        return tempnode
+    }
+
+    if token.type == TT.LAMBDA return parseLambda(token)
+
+    if token.type == TT.NUMBER  return createnode(NT.NUMBER,  token)
+    if token.type == TT.HEX     return createnode(NT.HEX,     token)
+    if token.type == TT.LITHEX  return createnode(NT.LITHEX,  token)
+    if token.type == TT.ASTRING return createnode(NT.ASTRING, token)
+    if token.type == TT.STRING  return createnode(NT.STRING,  token)
+    if token.type == TT.CHAR    return createnode(NT.CHAR,    token)
+    if token.type == TT.CONST   return createnode(NT.CONST,   token)
+    if token.type == TT.BOOL    return createnode(NT.BOOL,    token)
+    if token.type == TT.FLOAT   return createnode(NT.FLOAT,   token)
+
+    syntaxerror("Ошибка парсинга формулы", token)
+    return 0
+}
+
+Node* parseDeclarator()
+{
+    if strif(tokenwork.value, "@")
+    {
+        Node* declaratorPart = createnode(NT.DECLARATOR, takex())
+        
+        loop 
+        {
+            if peek(TT.VAR) == 0 break
+            Node* type = createnode(NT.TYPE, take())
+            if strif(tokenwork.value, "*")
+            {
+                skip()
+                type.type = NT.INDICATOR
+            }
+            Node* declar = parseDeclarator()
+            if declar != 0 type.a = declar
+            declaratorPart.a = type
+
+            if peek(TT.PS) == 0 break
+            else {
+                skipx()
+                expect(TT.OPER)
+                skipx()
+            }
+        }
+    }
+    return 0
+}
+
+Node* parseOffsetBody(Token* token) {}
+
+Node* parseCmpFormula() {}
+
+Node* parseCall() {}
+
+Node* parseVar() {}
+// parseVarOperation

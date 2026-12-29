@@ -1,0 +1,297 @@
+struct StrMapBox @T
+{
+    StrMapBox* @T next
+    string* key
+    T value
+}
+// 70%
+class StrMap @T 
+{
+    StrMapBox* @T first
+    StrMapBox* @T last
+    int32 count
+    
+    void init ()
+    {
+        this.first = 0
+        this.last = 0
+        this.count = 0
+    }
+    
+    int32 add (string* key, T* value)
+    {
+        //int32 size = 4 * 3
+        if (this.count == 0)
+        {
+           this.last = malloc(typeof.StrMapBox @T)
+           this.last.key = key
+           //this.last.value = value
+           mcopy (value, &this.last.value, typeof.T)
+           this.first = this.last
+        } if this.count > 0 {
+            StrMapBox* @T newNode = malloc(typeof.StrMapBox @T)
+            newNode.key = key
+            //newNode.value = value
+            mcopy (value, &newNode.value, typeof.T)
+            this.last.next = newNode
+            this.last = newNode
+        }
+        this.count += 1
+        return &this.last.value
+    }
+    
+    void clear ()
+    {
+        StrMapBox* @T old = this.first
+        StrMapBox* @T node
+        
+        enumerator int32 i, this.count
+        {
+            node = old.next
+            mfree(old)
+            old = node
+        }
+    }
+    
+    bool contains (string* key)
+    {
+        StrMapBox* @T node = this.first
+        
+        while true
+        {
+            if strif(node.key, key) == 1 return true
+            node = node.next
+            if (node == 0) break
+        }
+        
+        return false
+    }
+    
+    T* get (string* key)
+    {
+        StrMapBox* @T node = this.first
+        
+        if node == 0 jump skip
+        
+        while true
+        {
+            if strif(node.key, key) == 1 return node.value
+            node = node.next
+            if (node == 0) break
+        }
+        
+        .skip:
+        printq @string ("\nError StrMap key is null" + key)
+    }
+    StrMapBox* @T at (int32 index)
+    {
+        StrMapBox* @T node = this.first
+        
+        enumerator int32 i, index
+        {
+            node = node.next
+            if (node == 0) break
+        }
+        
+        return node
+    }
+}
+
+
+struct IntMapBox @T
+{
+    IntMapBox* @T next
+    int32 key
+    T value
+}
+// 70%
+class IntMap @T 
+{
+    IntMapBox* @T first
+    IntMapBox* @T last
+    int32 count
+    
+    void init ()
+    {
+        this.first = 0
+        this.last = 0
+        this.count = 0
+    }
+    
+    int32 add (int32 key, T* value)
+    {
+        //int32 size = 4 * 3
+        if (this.count == 0)
+        {
+            this.last = malloc(typeof.IntMapBox @T)
+            this.last.key = key
+            //this.last.value = value
+            mcopy (value, &this.last.value, typeof.T)
+            this.first = this.last
+        } if this.count > 0 {
+            IntMapBox* @T newNode = malloc(typeof.IntMapBox @T)
+            newNode.key = key
+            //newNode.value = value
+            mcopy (value, &newNode.value, typeof.T)
+            this.last.next = newNode
+            this.last = newNode
+        }
+        this.count += 1
+        return &this.last.value
+    }
+    
+    void clear ()
+    {
+        IntMapBox* @T old = this.first
+        IntMapBox* @T node
+        
+        enumerator int32 i, this.count
+        {
+            node = old.next
+            mfree(old)
+            old = node
+        }
+    }
+    
+    bool contains (int32 key)
+    {
+        IntMapBox* @T node = this.first
+        
+        while true
+        {
+            if node.key == key return true
+            node = node.next
+            if (node == 0) break
+        }
+        
+        return false
+    }
+    
+    T* get (int32 key)
+    {
+        IntMapBox* @T node = this.first
+        
+        if node == 0 jump skip
+        
+        while true
+        {
+            if node.key == key return node.value
+            node = node.next
+            if (node == 0) break
+        }
+        
+        .skip:
+        printq @string ("\nError StrMap key is null" + key)
+    }
+    IntMapBox* @T at (int32 index)
+    {
+        IntMapBox* @T node = this.first
+        
+        enumerator int32 i, index
+        {
+            node = node.next
+            if (node == 0) break
+        }
+        
+        return node
+    }
+}
+
+
+struct IntPMapBox
+{
+    IntMapBox* next
+    int32 key
+    int32 value
+}
+// 70%
+class IntPMap
+{
+    IntPMapBox* first
+    IntPMapBox* last
+    int32 count
+    
+    void init ()
+    {
+        this.first = 0
+        this.last = 0
+        this.count = 0
+    }
+    
+    int32 add (int32 key, int32 value)
+    {
+        //int32 size = 4 * 3
+        if (this.count == 0)
+        {
+            this.last = malloc(typeof.IntPMapBox)
+            this.last.key = key
+            this.last.value = value
+            this.first = this.last
+        } if this.count > 0 {
+            IntPMapBox* newNode = malloc(typeof.IntPMapBox)
+            newNode.key = key
+            newNode.value = value
+            this.last.next = newNode
+            this.last = newNode
+        }
+        this.count += 1
+        return &this.last.value
+    }
+    
+    void clear ()
+    {
+        IntPMapBox* old = this.first
+        IntPMapBox* node
+        
+        enumerator int32 i, this.count
+        {
+            node = old.next
+            mfree(old)
+            old = node
+        }
+    }
+    
+    bool contains (int32 key)
+    {
+        IntPMapBox* node = this.first
+        
+        while true
+        {
+            if node.key == key return true
+            node = node.next
+            if (node == 0) break
+        }
+        
+        return false
+    }
+    
+    int32 get (int32 key)
+    {
+        IntPMapBox* node = this.first
+        
+        if node == 0 jump skip
+        
+        while true
+        {
+            if node.key == key return node.value
+            node = node.next
+            if (node == 0) break
+        }
+        
+        .skip:
+        printq @string ("\nError IntPMap key is null " + key)
+    }
+    IntPMapBox* at (int32 index)
+    {
+        IntPMapBox* node = this.first
+        
+        enumerator int32 i, index
+        {
+            node = node.next
+            if (node == 0) break
+        }
+        
+        return node
+    }
+}
+

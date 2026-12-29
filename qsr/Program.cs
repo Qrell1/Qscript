@@ -274,7 +274,7 @@ namespace QSicon
                     var proc = new Process();
                     proc.StartInfo.FileName = fasmExe;
                     proc.StartInfo.Domain = $"{projectPath}\\scr\\";
-                    proc.StartInfo.Arguments = $"-m65536 \"{projectPath}\\scr\\bin\\main.qsr\" \"{projectPath}\\out\\main.{toForm}\"";
+                    proc.StartInfo.Arguments = $"-m262144 \"{projectPath}\\scr\\bin\\main.qsr\" \"{projectPath}\\out\\main.{toForm}\"";
                     proc.Start();
 
                     proc.WaitForExit();

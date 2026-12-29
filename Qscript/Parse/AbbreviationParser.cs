@@ -1,6 +1,8 @@
 ﻿using System;
 using System.CodeDom;
+using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -13,6 +15,7 @@ namespace Qscript
     {
         public ProgramNode ast;
         public VarSpace varSpace = new VarSpace();
+        public VarSpace tempSpace = new VarSpace();
 
         private List<string> strings = new List<string>();
         private List<string> varRegisters = new List<string>();
@@ -34,6 +37,11 @@ namespace Qscript
         {
             ast = root;
             CommonNode astNode = copyNodes(root);
+            for (int i = 0; i < root.declarotivePatternsFunctions.Count; i++)
+            {
+                string key = root.declarotivePatternsFunctions.ElementAt(i).Key;
+                root.declarotivePatternsFunctions[key] = constRemove(root.declarotivePatternsFunctions.ElementAt(i).Value);
+            }
             // Const Remove
             astNode = constRemove(astNode);
             // Hex to number
@@ -53,15 +61,18 @@ namespace Qscript
             // Function Preparing
             astNode = functionPreparing(astNode);
             // Lambda Preparing
-            astNode = lambdaPreparing(astNode);
+            //astNode = lambdaPreparing(astNode);
             // Lambda Queue
-            foreach (var child in ast.lambdaQueue) astNode.childs.Add(child);
+            //foreach (var child in ast.lambdaQueue) astNode.childs.Add(child);
             // Replace Constant Var Value
             //astNode = replaceConstantVarValue(astNode);
-            // BinOper Cheak Float
-            astNode = binOperCheak(astNode);
+            // Const Remove
+            // BinOper Cheak For FLoatBinoper
+            //astNode = constRemove(astNode);
             // Constant BinOper ReFresh
-            astNode = binOperReFresh(astNode);
+            //astNode = binOperReFresh(astNode);
+            //varSpace.VarsSpaces.Clear();
+            //varSpace.VarsData.Clear();
             // Second Repcale Constant Var Value
             //astNode = replaceConstantVarValue(astNode);
             // Cmp ReFresh
@@ -78,6 +89,9 @@ namespace Qscript
             astNode = structCheak(astNode);
             // Struct Inheritances
             astNode = structInheritancesCheak(astNode);
+            // type preparing
+            astNode = typePreparing(astNode);
+            foreach (var c in ast.queueStructs) astNode.childs.Add(c.Value);
             // General Parse
             //astNode = 
             // Call Cheak
@@ -89,14 +103,22 @@ namespace Qscript
             // General Parse
             ast.childs.Clear();
             for (int i = 0; i < astNode.childs.Count; i++) ast.childs.Add(astNode.childs[i]);
+            //ast.childs = parse1(ast, 0).childs;
+            for (int i = 0; i < ast.childs.Count; i++) if (ast.childs[i].type == NT.VAR && ast.childs[i].childs.Count == 1 && (ast.childs[i].childs[0].type == NT.TYPE || ast.childs[i].childs[0].type == NT.INDICATOR))
+            {
+                ast.childs[i].childs[0] = parseType(ast.childs[i].childs[0]);
+                varSpace.AddVar(ast.childs[i].token.value, ast.childs[i].childs[0]);
+            }
             ast.childs = parse(ast, 0).childs;
             for (int i = 0; i < ast.childs.Count; i++)
             {
                 if (ast.declarotivePatternsStruct.ContainsKey(ast.childs[i].token.value)
                     ) ast.childs[i] = new CommonNode(NT.AIR, astNode.childs[i].token);
             }
+            // Lambda Queue
+            foreach (var child in ast.lambdaQueue) ast.childs.Add(child);
             //foreach (var cl in ast.classMethods.Values)
-                //ast.childs.AddRange(cl);
+            //ast.childs.AddRange(cl);
             //ast.childs = new List<CommonNode>() { callCheak(ast) };
             CommonNode newAst = callCheak(ast);
             ast.childs = new List<CommonNode>(newAst.childs);
@@ -114,10 +136,24 @@ namespace Qscript
             ast.childs = new List<CommonNode>(newAst.childs);
             ast.varTypes = varSpace.VarsData;
 
-            
+
+            //varSpace.VarsData = new Dictionary<string, CommonNode>();
+            //varSpace.VarsSpaces = new Stack<Dictionary<string, CommonNode>>();
+
+            varSpace.VarsSpaces.Clear();
+            // BinOper Cheak Float
+            newAst = binOperCheak(ast);
+            ast.childs = new List<CommonNode>(newAst.childs);
+            // Constant BinOper ReFresh
+            newAst = binOperReFresh(ast);
+            ast.childs = new List<CommonNode>(newAst.childs);
+
+
             return ast;
         }
         
+
+
         // Вспомогательные функции
         private Dictionary<CommonNode, CommonNode> cheakAllVarInLocal(CommonNode root)
         {
@@ -151,6 +187,7 @@ namespace Qscript
         }
         private CommonNode functionTypePreparing(CommonNode root)
         {
+            varSpace.OpenSpace();
             Dictionary<string, CommonNode> varsLocal = new Dictionary<string, CommonNode>();
             foreach (CommonNode node in root.childs[1].childs) varsLocal.Add(node.token.value, node.childs[0]);
 
@@ -177,7 +214,7 @@ namespace Qscript
                 return types;
             }
             List<CommonNode> vars = recurse(root.childs[2]);
-            if (vars != null) foreach (var node in vars) varsLocal.Add(node.token.value, node.childs[0]);
+            if (vars != null) foreach (var node in vars) { varsLocal.Add(node.token.value, node.childs[0]); if (!varSpace.PeekContainsKey(node.token.value)) varSpace.AddVar(node.token.value, node.childs[0]); }
 
             List<CommonNode> parseReturns(CommonNode commonNode)
             {
@@ -187,7 +224,8 @@ namespace Qscript
                     if (child.type == NT.RETURN)
                     {
                         if (types == null) types = new List<CommonNode>();
-                        types.Add(child.childs[0]);
+                        if (child.childs.Count == 0) types.Add(new CommonNode(NT.TYPE, new Token(TT.NULL, "void", child.token.pos)));
+                        else types.Add(child.childs[0]);
                     }
                     else
                     {
@@ -237,9 +275,25 @@ namespace Qscript
             // CHAR
             // BOOL
             // FLOAT
+            varSpace.CloseSpace();
             return root;
         }
 
+        private CommonNode typePreparing(CommonNode root)
+        {
+            if (root.type != NT.TYPE && root.type != NT.INDICATOR)
+            {
+                for (int i = 0; i < root.childs.Count; i++)
+                {
+                    string value = root.childs[i].token.value;
+                    root.childs[i] = typePreparing(root.childs[i]);
+                }
+
+                return root;
+            }
+
+            return parseType(root);
+        }
         private CommonNode hexToNumber(CommonNode root)
         {
             if (root.type != NT.HEX)
@@ -381,7 +435,54 @@ namespace Qscript
              * Некоторые признаки основной узел TYPEOPER и его значени float и ещё конечно переменные флотовые
              * Ещё функции с результатом флота или же сами флот числа
              */
-            if (root.type != NT.BINOPER)
+            if (root.type == NT.VAR && root.childs.Count != 0)
+            {
+                if (!varSpace.PeekContainsKey(root.token.value)) varSpace.AddVar(root.token.value, root.childs[0]);
+                return root;
+            }
+            else if (root.type == NT.FUNC)
+            {
+                CommonNode signature = root.childs[1];
+                CommonNode body = root.childs[2];
+                varSpace.OpenSpace();
+                //Console.WriteLine(root.token.value);
+                foreach (var child in signature.childs)
+                {
+                    //Console.WriteLine("-- " + child.token.value + " : " + child.childs[0].token.value);
+                    //Program.PrintAST(child.childs[0], 0);
+                    if (!varSpace.PeekContainsKey(child.token.value)) varSpace.AddVar(child.token.value, child.childs[0]);
+                }
+                for (int i = 0; i < body.childs.Count; i++)
+                {
+                    body.childs[i] = binOperCheak(body.childs[i]);
+                }
+                varSpace.CloseSpace();
+                return root;
+            }
+            else if (root.type == NT.BODY)
+            {
+                varSpace.OpenSpace();
+                for (int i = 0; i < root.childs.Count; i++)
+                {
+                    root.childs[i] = binOperCheak(root.childs[i]);
+                }
+                varSpace.CloseSpace();
+                return root;
+            }
+            else if (root.type == NT.CLASS || root.type == NT.STRUCT)
+            {
+                for (int i = 0; i < root.childs.Count; i++)
+                {
+                    if (root.childs[i].type == NT.FUNC)
+                    {
+                        varSpace.OpenSpace();
+                        root.childs[i] = binOperCheak(root.childs[i]);
+                        varSpace.CloseSpace();
+                    }
+                }
+                return root;
+            }
+            else if (root.type != NT.BINOPER)
             {
                 for (int i = 0; i < root.childs.Count; i++) root.childs[i] = binOperCheak(root.childs[i]);
                 return root;
@@ -389,10 +490,19 @@ namespace Qscript
             root.childs[0] = binOperCheak(root.childs[0]);
             root.childs[1] = binOperCheak(root.childs[1]);
 
+
             CommonNode leftNode = take(root, 0);
             CommonNode rightNode = take(root, 1);
 
             bool flagFloat = false;
+
+            //Program.PrintAST(leftNode, 0);
+            CommonNode nodeLeft = DataBase.getFormulaNodeType(leftNode, ref varSpace, ref ast);
+            //Program.PrintAST(rightNode, 0);
+            CommonNode nodeRight = DataBase.getFormulaNodeType(rightNode, ref varSpace, ref ast);
+
+            if (nodeLeft.type == NT.FLOAT || nodeLeft.type == NT.FLOATBINOPER || nodeLeft.token.value == "float" || nodeLeft.token.value == "double") flagFloat = true;
+            if (nodeRight.type == NT.FLOAT || nodeRight.type == NT.FLOATBINOPER || nodeLeft.token.value == "float" || nodeLeft.token.value == "double") flagFloat = true;
 
             if (leftNode.type == NT.VAR && varSpace.VarIsType(leftNode.token.value, "float")) flagFloat = true;
             if (rightNode.type == NT.VAR && varSpace.VarIsType(rightNode.token.value, "float")) flagFloat = true;
@@ -400,9 +510,10 @@ namespace Qscript
                 flagFloat = true;
             if (rightNode.childs.Count > 1 && rightNode.childs[0].type == NT.VAR && varSpace.VarIsType(rightNode.childs[0].token.value, "float"))
                 flagFloat = true;
+
             //Console.WriteLine(leftNode.token.value + $" {((leftNode.token.type == null) ? "null" : leftNode.token.type.ToString())}: " + rightNode.token.value);
-            //Program.PrintAST(root,0);
-            if (leftNode.type == NT.VAR && ast.resualtFunc.ContainsKey(rightNode.token.value) && ast.resualtFunc[rightNode.token.value].token.value == "float") flagFloat = true;
+
+            if (leftNode.type == NT.VAR && ast.resualtFunc.ContainsKey(rightNode.token.value) && ast.resualtFunc[rightNode.token.value].token.value == "float")flagFloat = true;
             if (rightNode.type == NT.VAR && ast.resualtFunc.ContainsKey(leftNode.token.value) && ast.resualtFunc[leftNode.token.value].token.value == "float") flagFloat = true;
 
             if (leftNode.type == NT.VAR && ast.typesArgsFunc.ContainsKey(leftNode.token.value) && ast.typesArgsFunc[leftNode.token.value].token.value == "float") flagFloat = true;
@@ -519,11 +630,13 @@ namespace Qscript
                 for (int i = 0; i < root.childs.Count; i++) root.childs[i] = cmpReFresh(root.childs[i]);
                 return root;
             }
+            if (root.childs.Count == 0) return root;
             if (root.childs.Count == 1)
             {
                 //if (root.childs[0].type == NT.BOOL) root.token.value = root.childs[0].token.value;
                 return root;
             }
+
             root.childs[0] = cmpReFresh(root.childs[0]);
             root.childs[1] = cmpReFresh(root.childs[1]);
 
@@ -540,18 +653,29 @@ namespace Qscript
             bool cmpB = false;
             bool cmp = false;
             bool flag = false;
+
+            string leftNodeTemp = "0,0";
+            string rightNodeTemp = "0,0";
+
             decimal leftValue = decimal.Zero;
             decimal rightValue = decimal.Zero;
 
-            if (leftNode.type == NT.FLOAT) { flag = true; leftNode.token.value = leftNode.token.value.Replace(".", ","); }
-            if (rightNode.type == NT.FLOAT) { flag = true; rightNode.token.value = rightNode.token.value.Replace(".", ","); }
+            if (leftNode.type == NT.FLOAT) { leftNodeTemp = leftNode.token.value.Replace(".", ","); }
+            if (rightNode.type == NT.FLOAT) { rightNodeTemp = rightNode.token.value.Replace(".", ","); }
 
-            if (leftNode.type == NT.FLOAT) { flag = true; leftNode.token.value = leftNode.token.value.Replace("f", ""); }
-            if (rightNode.type == NT.FLOAT) { flag = true; rightNode.token.value = rightNode.token.value.Replace("f", ""); }
+            if (leftNode.type == NT.FLOAT) { leftNodeTemp = leftNodeTemp.Replace("f", ""); }
+            if (rightNode.type == NT.FLOAT) { rightNodeTemp = rightNodeTemp.Replace("f", ""); }
 
-            if ((leftNode.type == NT.NUMBER || leftNode.type == NT.FLOAT)
-            && (rightNode.type == NT.NUMBER || rightNode.type == NT.FLOAT)) 
-            { 
+            if ((leftNode.type == NT.FLOAT)
+            && (rightNode.type == NT.FLOAT)) 
+            {
+                flag = true; rightValue = Convert.ToDecimal(rightNodeTemp);
+                leftValue = Convert.ToDecimal(leftNodeTemp);
+            }
+
+            if ((leftNode.type == NT.NUMBER)
+            && (rightNode.type == NT.NUMBER))
+            {
                 flag = true; rightValue = Convert.ToDecimal(rightNode.token.value);
                 leftValue = Convert.ToDecimal(leftNode.token.value);
             }
@@ -740,9 +864,10 @@ namespace Qscript
                 string libraryString = root.token.value;
                 foreach (var child in list)
                 {
-                    ast.typesArgsFuncExtern.Add(root.token.value, root.childs[1]);
-                    ast.resualtFunc.Add(root.token.value, root.childs[0]);
-                    if (!ast.externFuncs.ContainsKey(libraryString)) ast.externFuncs.Add(libraryString, new List<string>() { });
+                    ast.typesArgsFuncExtern.Add(child.token.value, child.childs[1]);
+                    ast.resualtFunc.Add(child.token.value, child.childs[0]);
+                    if (!ast.externFuncs.ContainsKey(libraryString)) ast.externFuncs.Add(libraryString, new List<string>() { child.token.value });
+                    else ast.externFuncs[libraryString].Add(child.token.value);
                 }
                 root.childs.Clear();
                 root.type = NT.AIR;
@@ -853,6 +978,7 @@ namespace Qscript
 
                 foreach (CommonNode var in root.childs)
                 {
+                    Console.WriteLine(root.token.value);
                     ast.structs[root.token.value].Add(var.token.value, var.childs[0]);
                 }
 
@@ -890,13 +1016,13 @@ namespace Qscript
 
             return root;
         }
-        private CommonNode varDeclaratorCheak(CommonNode root, ref CommonNode _ast)
+        private CommonNode varDeclaratorCheak(CommonNode root)
         {
             if (root.type != NT.VAR)
             {
                 for (int i = 0; i < root.childs.Count; i++)
                 {
-                    root.childs[i] = varDeclaratorCheak(root.childs[i], ref _ast);
+                    root.childs[i] = varDeclaratorCheak(root.childs[i]);
                 }
                 return root;
             }
@@ -908,7 +1034,7 @@ namespace Qscript
                 if (type.childs.Count > 0 && root.childs[0].type != NT.OFFSET)
                 {
                     type.token.value = generationDeclarationStruct(type, type.childs[0]);
-                    _ast.childs.Add(ast.childs[ast.childs.Count - 1]);
+                    ast.childs.Add(ast.childs[ast.childs.Count - 1]);
                     ast.childs.RemoveAt(ast.childs.Count - 1);
                     type.childs.Clear();
                     root.childs[0].childs.Clear();
@@ -922,6 +1048,7 @@ namespace Qscript
         {
             if (root.type == NT.VAR && root.childs.Count != 0)
             {
+                root.childs[0] = parseType(root.childs[0]);
                 if (!varSpace.PeekContainsKey(root.token.value)) varSpace.AddVar(root.token.value, root.childs[0]);
                 return root;
             }
@@ -930,12 +1057,13 @@ namespace Qscript
                 CommonNode signature = root.childs[1];
                 CommonNode body      = root.childs[2];
                 varSpace.OpenSpace();
-                //Console.WriteLine(root.token.value);
                 foreach (var child in signature.childs)
                 {
-                    //Console.WriteLine("-- " + child.token.value + " : " + child.childs[0].token.value);
-                    //Program.PrintAST(child.childs[0], 0);
-                    if (!varSpace.PeekContainsKey(child.token.value)) varSpace.AddVar(child.token.value, child.childs[0]);
+                    if (!varSpace.PeekContainsKey(child.token.value))
+                    {
+                        child.childs[0] = parseType(child.childs[0]);
+                        varSpace.AddVar(child.token.value, child.childs[0]);
+                    }
                 }
                 for (int i = 0; i < body.childs.Count; i++)
                 {
@@ -967,6 +1095,10 @@ namespace Qscript
                 }
                 return root;
             }
+            //else if (root.type == NT.LAMBDA)
+            //{
+            //    return lambdaPreparing(root);
+            //}
             else if (root.type != NT.CALL && root.type != NT.CALLADDRESS)
             {
                 for (int i = 0; i < root.childs.Count; i++)
@@ -1043,11 +1175,17 @@ namespace Qscript
         }
         private CommonNode constRemove(CommonNode root)
         {
-            if (root.type == NT.STRUCT || root.type == NT.CLASS)
+            if (root.type == NT.ENUMOF)
+            {
+                if (!ast.enumsLens.ContainsKey(root.token.value)) Syntax.SyntaxError($"Не удалось найти определение enum", root);
+                CommonNode node = new CommonNode(NT.NUMBER, new Token(ast.enumsLens[root.token.value].ToString(), root.token.pos));
+                return node;
+            }
+            else if (root.type == NT.STRUCT)
             {
                 return root;
             }
-            else if (root.type != NT.VAR)
+            else if (root.type != NT.VAR || root.childs.Count == 1)
             {
                 for (int i = 0; i < root.childs.Count; i++)
                 {
@@ -1056,7 +1194,7 @@ namespace Qscript
                 return root;
             }
 
-
+            
             if (ast.consts.ContainsKey(root.token.value))
                 return ast.consts[root.token.value];
             
@@ -1217,19 +1355,24 @@ namespace Qscript
         }
         private CommonNode lambdaPreparing(CommonNode root)
         {
-            if (root.type != NT.LAMBDA)
-            {
-                for (int i = 0; i < root.childs.Count; i++)
-                {
-                    root.childs[i] = lambdaPreparing(root.childs[i]);
-                }
-                return root;
-            }
+            //if (root.type != NT.LAMBDA)
+            //{
+            //    for (int i = 0; i < root.childs.Count; i++)
+            //    {
+            //        root.childs[i] = lambdaPreparing(root.childs[i]);
+            //    }
+            //    return root;
+            //}
+
+            varSpace.OpenSpace();
+           
 
             if (root.childs.Count > 1)
             {
                 CommonNode signatureCallNode = take(root, 0);
                 CommonNode templeteNode = take(root, 1);
+
+                templeteNode = parse(templeteNode, 0);
 
                 templeteNode.token.value = $"lambda{lambdaIndex++}";
                 templeteNode.type = NT.FUNC;
@@ -1238,11 +1381,14 @@ namespace Qscript
 
                 CommonNode callNode = new CommonNode(NT.CALL, new Token(TT.NULL, templeteNode.token.value, signatureCallNode.token.pos));
                 callNode.childs.Add(signatureCallNode);
+                varSpace.CloseSpace();
                 return callNode;
             }
             else
             {
                 CommonNode templeteNode = take(root, 0);
+
+                templeteNode = parse(templeteNode, 0);
 
                 templeteNode.token.value = $"lambda{lambdaIndex++}";
                 templeteNode.type = NT.FUNC;
@@ -1252,6 +1398,7 @@ namespace Qscript
                 CommonNode addressNode = new CommonNode(NT.ADDRESS, new Token(TT.NULL, "&", templeteNode.token.pos));
                 CommonNode callNode = new CommonNode(NT.CALLADDRESS, templeteNode.token);
                 addressNode.childs.Add(callNode);
+                varSpace.CloseSpace();
                 return addressNode;
             }
 
@@ -1263,6 +1410,8 @@ namespace Qscript
             {
                 CommonNode varNode = take(root, 0);
                 CommonNode exprNode = take(root, 1);
+
+                parse(exprNode, 0);
 
                 varNode.childs[0] = DataBase.getFormulaNodeType(exprNode, ref varSpace, ref ast);
                 root.childs[0] = varNode;
@@ -1288,10 +1437,38 @@ namespace Qscript
             return root;
         }
 
+        private CommonNode parse1(CommonNode root, int z_buffer)
+        {
+            switch (root.type)
+            {
+                case NT.CALL:
+                    return parseCall(root, z_buffer);
+                case NT.BBODY:
+                    for (int i = 0; i < root.childs.Count; i++)
+                    {
+                        root.childs[i] = parse1(root.childs[i], z_buffer + 1);
+                    }
+                    return root;
+                //case NT.ADDRESS:
+                //    return root;
+                default:
+                    if (root.childs.Count == 0)
+                        break;
+                    for (int i = 0; i < root.childs.Count; i++)
+                    {
+                        //if (root.childs[i].type != NT.ADDRESS)
+                        root.childs[i] = parse1(root.childs[i], z_buffer + 1);
+                    }
+                    return root;
+            }
+            return root;
+        }
         private CommonNode parse(CommonNode root, int z_buffer)
         {
             switch (root.type)
             {
+                case NT.VARDECL:
+                    return varTypePreparing(root);
                 case NT.TYPE:
                     return parseType(root);
                 case NT.INLINE:
@@ -1309,6 +1486,7 @@ namespace Qscript
                 case NT.USING:
                     return parseUsing(root, z_buffer);
                 case NT.VAR:
+                    if (z_buffer == 1) return root;
                     return parseVar(root, z_buffer);
                 case NT.MODIFIER:
                     return parseModifier(root, z_buffer);
@@ -1318,12 +1496,23 @@ namespace Qscript
                     return parseEnumerator(root, z_buffer);
                 case NT.LOOP:
                     return parseLoop(root, z_buffer);
-                case NT.BINOPER:
-                    root = binOperReFresh(binOperCheak(root));
+                case NT.LAMBDA:
+                    varSpace.OpenSpace();
+                    CommonNode retroot = lambdaPreparing(root);
+                    varSpace.CloseSpace();
+                    return retroot;
+                case NT.FUNCTEMPLETE:
                     for (int i = 0; i < root.childs.Count; i++)
                     {
                         root.childs[i] = parse(root.childs[i], z_buffer + 1);
                     }
+                    return root;
+                case NT.BINOPER:
+                    for (int i = 0; i < root.childs.Count; i++)
+                    {
+                        root.childs[i] = parse(root.childs[i], z_buffer + 1);
+                    }
+                    root = binOperCheak(root);
                     return root;
                 case NT.BBODY:
                     for (int i = 0; i < root.childs.Count; i++)
@@ -1345,18 +1534,6 @@ namespace Qscript
             }
             return root;
         }
-        /*private CommonNode parseBinOper(CommonNode root, int z_buffer)
-        {
-            CommonNode body = take(root, 1);
-            for (int i = 0; i < body.childs.Count; i++)
-            {
-                body.childs[i] = parse(body.childs[i], z_buffer + 2);
-                if (body.childs[i].type == NT.RETURN)
-                    throw new Exception("Ошибка в инлайн функции не может быть return");
-            }
-            ast.inlineNames.Add(root.token.value);
-            return root;
-        }*/
         private CommonNode parseInline(CommonNode root, int z_buffer)
         {
             CommonNode body = take(root, 1);
@@ -1371,7 +1548,7 @@ namespace Qscript
         }
         private CommonNode parseType(CommonNode type)
         {
-            if (type.childs.Count > 0)
+            if (type.childs.Count > 0 && type.childs[0].type == NT.DECLARATOR)
             {
                 CommonNode _ast = ast;
                 string oldType = type.token.value;
@@ -1530,12 +1707,13 @@ namespace Qscript
             catch { }
 
             if (ast.declarotivePatternsFunctions.Keys.Contains(root.token.value)) root = generationDeclarationFunc(root);
-            if (take(root, 0).type == NT.DECLARATOR) Syntax.SyntaxError("Ошибка использывание не декларотивную функцию как декларотивную!", root);
+            if (root.childs.Count != 0 && take(root, 0).type == NT.DECLARATOR) Syntax.SyntaxError("Ошибка использывание не декларотивную функцию как декларотивную!", root);
 
             return root;
         }
         private CommonNode parseCall(CommonNode root, int z_buffer)
         {
+            if (root.type == NT.CALLADDRESS) return root;
             if (ast.functionOver.ContainsKey(root.token.value) && ast.functionOver[root.token.value].Count > 1)
             {
                 /*foreach (var c in ast.functionOver[root.token.value])
@@ -1645,7 +1823,8 @@ namespace Qscript
                 }
             } catch { }
             if (ast.declarotivePatternsFunctions.Keys.Contains(root.token.value)) root = generationDeclarationFunc(root);
-            if (ast.resualtFunc.ContainsKey(root.token.value) && take(root, 0).type == NT.DECLARATOR) Syntax.SyntaxError("Ошибка использывание не декларотивную функцию как декларотивную!", root);
+            if (ast.resualtFunc.ContainsKey(root.token.value) && root.childs.Count == 1 && take(root, 0).type == NT.DECLARATOR) Syntax.SyntaxError("Ошибка использывание не декларотивную функцию как декларотивную!", root);
+
 
             CommonNode signatureCall = take(root, 0);
            
@@ -1658,7 +1837,7 @@ namespace Qscript
         {
             if (root.childs.Count > 0)
             {
-                if (!root.token.value.Contains(".") && root.childs[0].type != NT.OFFSET && varSpace.ContainsKey(root.token.value))
+                if (!root.token.value.Contains(".") && root.childs[0].type != NT.OFFSET && varSpace.PeekContainsKey(root.token.value))
                     Syntax.SyntaxError($"В текущей области видимости Переменная: {root.token.value} уже объявлена!", root);
 
                 CommonNode type = root.childs[0];
@@ -1713,7 +1892,7 @@ namespace Qscript
                     type.childs.Clear();
                     root.childs[0] = type;
                 }
-                if (root.childs[0].type != NT.OFFSET)
+                if (root.childs[0].type != NT.OFFSET)// && !varSpace.PeekContainsKey(root.token.value))
                 {
                     if (varSpace.VarsSpaces.Count == 0) varSpace.VarsData.Add(root.token.value, type);
                     else { varSpace.AddVar(root.token.value, type); }
@@ -1857,6 +2036,7 @@ namespace Qscript
                     newName = $"{declarator.childs[i].token.value}_" + newName;
                 }
             }
+            if (ast.queueStructs.ContainsKey(newName)) return newName;
             if (ast.declarotiveNames.Contains(newName)) return newName;
 
             Dictionary<string, CommonNode> declaratorTypes = new Dictionary<string, CommonNode>();
@@ -1871,7 +2051,13 @@ namespace Qscript
             newStruct.childs.RemoveAt(0);
             newStruct.token.value = newName;
 
-            ast.childs.Add(newStruct);
+            //ast.structs.Add(newStruct.token.value, new Dictionary<string, CommonNode>());
+            //foreach (var c in newStruct.childs)
+            //{
+            //    ast.structs[newStruct.token.value].Add(c.token.value, c.childs[0]);
+            //}
+            //ast.childs.Add(newStruct);
+            ast.queueStructs.Add(newStruct.token.value, newStruct);
 
             return newName;
         }
@@ -1880,8 +2066,8 @@ namespace Qscript
             string secondDeclarator = string.Empty;
             if (declarator.childs.Count > 0 && declarator.childs[0].childs.Count > 0 && declarator.childs[0].childs[0].type == NT.DECLARATOR)
                 secondDeclarator = generationDeclarationStruct(declarator.childs[0], declarator.childs[0].childs[0]);
-            if (!ast.declarotivePatternsStruct.Keys.Contains(type.token.value)) Syntax.SyntaxError($"Невозможно объявить декларотивный Тип:{type.token.value} так как его не существует!", type);
-            CommonNode pattern = ast.declarotivePatternsStruct[type.token.value];
+            if (!ast.declarotivePatternsStruct.Keys.Contains(type.token.value))  Syntax.SyntaxError($"Невозможно объявить декларотивный Тип:{type.token.value} так как его не существует!", type);
+        CommonNode pattern = ast.declarotivePatternsStruct[type.token.value];
             CommonNode patternDeclarator = take(pattern, 0);
 
             if (patternDeclarator.childs.Count != declarator.childs.Count) Syntax.SyntaxError($"Невозможно объявить декларотивный Тип:{type.token.value} так как количесва типов разные!", declarator);
@@ -1903,6 +2089,7 @@ namespace Qscript
                     newName = $"{declarator.childs[i].token.value}_" + newName;
                 }
             }
+            if (ast.queueStructs.ContainsKey(newName)) return newName;
             if (ast.declarotiveNames.Contains(newName)) return newName;
 
             Dictionary<string, CommonNode> declaratorTypes = new Dictionary<string, CommonNode>();
@@ -1918,7 +2105,14 @@ namespace Qscript
             newStruct.childs.RemoveAt(0);
             newStruct.token.value = newName;
 
-            ast.childs.Add(newStruct);
+            //ast.structs.Add(newStruct.token.value, new Dictionary<string, CommonNode>());
+            //foreach (var c in newStruct.childs)
+            //{
+            //    ast.structs[newStruct.token.value].Add(c.token.value, c.childs[0]);
+            //}
+            //ast.childs.Add(newStruct);
+            ast.queueStructs.Add(newStruct.token.value, newStruct);
+
             types = declaratorTypes;
             return newName;
         }

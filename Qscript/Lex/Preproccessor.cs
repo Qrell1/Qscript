@@ -52,7 +52,7 @@ namespace Qscript.Lex
         {
             for (int i = 0; i < code.Count; i++)
             {
-                if (code[i].value == "define")
+                if (code[i].type == TT.DEFINE)
                 {
                     i += 1; if (code[i].type != TT.VAR) Syntax.SyntaxError($"Неверный Токен: {code[i].value}", code[i]);
                     string replace = code[i].value; i++;
@@ -62,10 +62,12 @@ namespace Qscript.Lex
                 }
             }
 
+            if (!defines.ContainsKey("__BITDEPTH__")) { defines.Add("__BITDEPTH__", new Token(TT.NUMBER, DataBase.MainBitDepth.ToString(), 1)); }
+
             List<Token> tokens = new List<Token>();
             for (int i = 0; i < code.Count; i++)
             {
-                if (code[i].value == "define") { i += 2; continue; }
+                if (code[i].type == TT.DEFINE) { i += 2; continue; }
                 else if (defines.ContainsKey(code[i].value)) { tokens.Add(defines[code[i].value]); }
                 else { tokens.Add(code[i]); }
             }
@@ -78,7 +80,7 @@ namespace Qscript.Lex
             List<Token> tokens = new List<Token>();
             for (int i = 0; i < code.Count; i++)
             {
-                if (code[i].value == "typedef")
+                if (code[i].type == TT.TYPEDEF)
                 {
                     i += 1; if (code[i].type != TT.VAR) Syntax.SyntaxError($"Неверный Токен: {code[i].value}", code[i]);
                     string name = code[i].value; i++; if (code[i].type != TT.VAR) Syntax.SyntaxError($"Неверный Токен: {code[i].value}", code[i]);
@@ -118,7 +120,11 @@ namespace Qscript.Lex
                 offset += Syntax.code.strings.Last().Value.Count;
                 List<Token> fileTokens = lexer.lexAnalysis();
                 //Preproccessor includeLexer = new Preproccessor();
-         
+            
+                //foreach (var token in fileTokens)
+                //{
+                //    Console.WriteLine($"token : {token.value} | type : {token.type}");
+                //}
                 List<Token> ts = lexIncludes(fileTokens, include.Value);
                 ts.AddRange(list);
                 list = lexDefine(ts);

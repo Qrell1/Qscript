@@ -1,0 +1,1019 @@
+
+
+// Random Part
+function random (int32 min, int32 max, int32 n)
+{
+	int32 seed = 1//min
+	SystemTime sTime?
+	GetSystemTime(&sTime)
+	int32 tick_ = (sTime.Year * 4) - sTime.Milliseconds + (n*3)
+    seed = (seed * tick_ + SumSystemTime() - (qsr.getTick() * 3) + (n*3)) % max // 73129
+    return seed
+}
+
+class Random {
+	int32 n
+
+    /*int32 next (int32 min, int32 max)
+	{
+        int32 _min = min
+        if min < 0 _min = -min
+		int32 seed = min
+		SystemTime sTime?
+		GetSystemTime(&sTime)
+		int16 tick_ = (sTime.Second + sTime.Hour * 4) - sTime.Milliseconds + (this.n+GetTickCount()%16*3)
+        int32 tick = qsr.getTick()
+		seed = (seed * tick_ + SumSystemTime() - (tick * 3) + (this.n*3)) % (max + _min)
+        seed = seed + min
+        this.n += 1
+		return seed
+	}*/
+    int32 next(int32 min, int32 max) 
+    {
+        if this.n == 0 this.n = GetTickCount() | (SumSystemTime() << 16)
+        if this.n == 0 this.n = 0x9E3779B9
+        int32 x = this.n
+        int32 y = x << 13
+        asm
+        mov eax, [x]
+        mov ebx, [y]
+        xor eax, ebx
+        mov [x], eax
+        asm
+        y = x >> 17
+        asm
+        mov eax, [x]
+        mov ebx, [y]
+        xor eax, ebx
+        mov [x], eax
+        asm
+        y = x << 5
+        asm
+        mov eax, [x]
+        mov ebx, [y]
+        xor eax, ebx
+        mov [x], eax
+        asm
+        this.n = x
+        int32 range = max - min + 1
+        int32 result = min + (x % range)
+        return result
+    }
+}
+
+int32 max (int32 a, int32 b)
+{
+    if a > b return a
+    return b 
+}
+int32 min (int32 a, int32 b)
+{
+    if a < b return a
+    return b 
+}
+
+float lerp(float a, float b, float t) {
+    return a + (b - a) * t
+}
+
+float sqrtf(float number) {
+    if castint32(number*10000f) <= 0 return 0.0f
+
+    int32 i
+    float x2 = number * 0.5f
+    float y = number
+    
+    i = castint32p(y)
+    
+    i = 0x5F3759DF - (i >> 1)
+    
+    y = castfloatp(i)
+
+    y = y * (1.5f - (x2 * y * y))
+    return number * y
+}
+
+float sin(float a)
+{
+    float c3 = -0.16666667
+    float c5 =  0.00833333
+    float c7 = -0.00019841
+    float res
+    asm
+    movss xmm0, [a]
+    movss xmm1, xmm0
+    mulss xmm1, xmm0
+    movss xmm2, [c7]
+    mulss xmm2, xmm1
+    addss xmm2, [c5]
+    mulss xmm2, xmm1
+    addss xmm2, [c3]
+    mulss xmm2, xmm1
+    mulss xmm2, xmm0
+    addss xmm0, xmm2
+    movss [res], xmm0
+    asm
+    return res
+}
+
+
+defif BASESTRING == BSTRINGW
+int32 qsr.len_string (string* str)
+{
+	asm
+    push edi
+	mov edi, [str]
+    xor ebx, ebx;
+    .next_iter:;
+        mov eax, ebx
+        imul eax, 2
+        cmp word [edi + eax], 0;
+        je .close;
+        inc ebx;
+        jmp .next_iter;
+    .close:;
+    pop edi
+    asm
+    int32 resualt
+    asm
+        mov [resualt], ebx
+    asm
+    return resualt
+}
+defif BASESTRING == BSTRINGA
+int32 qsr.len_string (byte* str)
+{
+	asm
+    push edi
+	mov edi, [str]
+    xor ebx, ebx;
+    .next_iter:;
+        mov eax, ebx
+        cmp byte [edi + eax], 0;
+        je .close;
+        inc ebx;
+        jmp .next_iter;
+    .close:;
+    pop edi
+    asm
+    int32 resualt
+    asm
+        mov [resualt], ebx
+    asm
+    return resualt
+}
+
+
+defif BASESTRING == BSTRINGW
+string* qsr.int_to_str(int value)
+{
+    string* str
+    int32 len
+
+    int32 temp
+    int32 negative
+    
+    asm
+    mov eax, [value]
+    cmp eax, 0
+    jge .qsr.int_to_str.pass
+    
+    mov eax, [value]
+    neg eax
+    mov [value], eax
+    mov [negative], 1
+    
+    .qsr.int_to_str.pass:
+    asm
+    
+    temp = value
+    iter 20
+    {
+        if (temp >= 10)
+        {
+           temp /= 10
+           len++
+        }
+    }
+    len++
+    
+    int32 _char
+    
+    temp = value
+    string* _v = malloc ((len+negative+1)*2)
+    word* _v2 = _v
+    if negative == 1
+        _v2 &= @word 45, _v2 += 2
+    
+    enumerator int32 i, len
+    {
+        _char = (temp % 10) + 48
+        _v2 &= @word _char
+
+        _v2 += 2
+        temp /= 10
+    }
+    
+    return _v 
+}
+defif BASESTRING == BSTRINGW
+byte* qsr.int_to_strA(int value)
+{
+    byte* str
+    int32 len
+
+    int32 temp
+    int32 negative
+    
+    asm
+    mov eax, [value]
+    cmp eax, 0
+    jge .qsr.int_to_str.pass
+    
+    mov eax, [value]
+    neg eax
+    mov [value], eax
+    mov [negative], 1
+    
+    .qsr.int_to_str.pass:
+    asm
+    
+    temp = value
+    iter 20
+    {
+        if (temp >= 10)
+        {
+           temp /= 10
+           len++
+        }
+    }
+    len++
+    
+    int32 _char
+    
+    temp = value
+    byte* _v = malloc (len+negative+1)
+    byte* _v2 = _v// + len+negative) - 1
+    if negative == 1
+        _v2 &= @byte 45, _v2 += 1
+    
+    enumerator int32 i, len
+    {
+        _char = (temp % 10) + 48
+        asm
+        mov eax, [_v2]
+        mov ecx, [_char]
+        mov byte [eax], cl
+        asm
+
+        _v2 += 1
+        temp /= 10
+    }
+    
+    return _v 
+}
+
+
+defif BASESTRING == BSTRINGA
+byte* qsr.int_to_str(int value)
+{
+    byte* str
+    int32 len
+
+    int32 temp
+    int32 negative
+    
+    asm
+    mov eax, [value]
+    cmp eax, 0
+    jge .qsr.int_to_str.pass
+    
+    mov eax, [value]
+    neg eax
+    mov [value], eax
+    mov [negative], 1
+    
+    .qsr.int_to_str.pass:
+    asm
+    
+    temp = value
+    iter 20
+    {
+        if (temp >= 10)
+        {
+           temp /= 10
+           len++
+        }
+    }
+    len++
+    
+    int32 _char
+    
+    temp = value
+    byte* _v = malloc (len+negative+1)
+    byte* _v2 = _v
+    if negative == 1
+        _v2 &= @byte 45, _v2 += 2
+    
+    enumerator int32 i, len
+    {
+        _char = (temp % 10) + 48
+        _v2 &= @byte _char
+
+        _v2 += 2
+        temp /= 10
+    }
+    
+    return _v 
+}
+
+defif BASESTRING == BSTRINGW
+string* strcype(string* str)
+{
+    asm
+    mov ax, word [str]
+    cmp ax, 0
+    jne .c
+    asm
+    return ""
+    asm
+    .c:
+    asm
+    int32 strLen = qsr.len_string(str)
+    
+    strLen *= 2
+
+    string* newStr = malloc(strLen + 2)
+
+
+    asm
+    mov esi, [str]
+    mov edi, [newStr]
+    mov ecx, [strLen]
+    rep movsb
+
+    mov eax, [strLen]
+    mov edi, [newStr]
+    sub eax, 1
+    mov word[eax + edi], ')'
+    add eax, 2
+    mov word[eax + edi], 0
+    asm
+
+    return newStr
+}
+
+defif BASESTRING == BSTRINGA
+byte* strcype(byte* str)
+{
+    asm
+    mov al, byte [str]
+    cmp al, 0
+    jne .c
+    asm
+    return ""
+    asm
+    .c:
+    asm
+    int32 strLen = qsr.len_string(str)
+    
+    byte* newStr = malloc(strLen + 1)
+
+    asm
+    mov esi, [str]
+    mov edi, [newStr]
+    mov ecx, [strLen]
+    rep movsb
+
+    mov eax, [strLen]
+    mov edi, [newStr]
+    sub eax, 1
+    mov byte[eax + edi], ')'
+    inc eax
+    mov byte[eax + edi], 0
+    asm
+
+    return newStr
+}
+
+defif BASESTRING == BSTRINGW
+string* concat(string* str1, string* str2, string* str3)
+{
+    string* finalStr = concat(str1, str2)
+    finalStr = concat(finalStr, str3)
+    return finalStr
+}
+defif BASESTRING == BSTRINGA
+byte* concat(byte* str1, byte* str2, byte* str3)
+{
+    byte* finalStr = concat(str1, str2)
+    finalStr = concat(finalStr, str3)
+    return finalStr
+}
+
+defif BASESTRING == BSTRINGW
+string* concat(string* str1, string* str2)
+{
+    asm
+    mov ax, word [str2]
+    cmp ax, 0
+    jne .c
+    asm
+    return str1
+    asm
+    .c:
+    asm
+    
+    asm
+    mov ax, word [str1]
+    cmp ax, 0
+    jne .c2
+    asm
+    return str2
+    asm
+    .c2:
+    asm
+    
+    int32 str1Len = qsr.len_string(str1)
+    int32 str2Len = qsr.len_string(str2)
+
+    if (str1Len == 0) return str2
+    if (str2Len == 0) return str1
+    
+    str1Len *= 2
+    str2Len *= 2
+    int32 newStrLen = str1Len + str2Len
+    string* newStr = malloc(newStrLen + 2)
+    //int32 p1 = malloc((newStrLen + 2) % 8)
+    //str1Len += 2
+    asm
+    mov esi, [str1]
+    mov edi, [newStr]
+    mov ecx, [str1Len]
+    rep movsb
+    mov edi, [newStr]
+    mov ecx, [str1Len]
+    add edi, ecx
+    mov esi, [str2]
+    mov ecx, [str2Len]
+    rep movsb
+    mov eax, [newStrLen]
+    mov edi, [newStr]
+    mov word[eax + edi], 0
+    asm
+    
+    return newStr
+}
+
+defif BASESTRING == BSTRINGA
+byte* concat(byte* str1, byte* str2)
+{
+    asm
+    mov al, byte [str2]
+    cmp al, 0
+    jne .c
+    asm
+    return str1
+    asm
+    .c:
+    asm
+    
+    asm
+    mov al, byte [str1]
+    cmp al, 0
+    jne .c2
+    asm
+    return str2
+    asm
+    .c2:
+    asm
+    
+    int32 str1Len = qsr.len_string(str1)
+    int32 str2Len = qsr.len_string(str2)
+
+    if (str1Len == 0) return str2
+    if (str2Len == 0) return str1
+    
+    int32 newStrLen = str1Len + str2Len
+    string* newStr = malloc(newStrLen + 1)
+    //int32 p1 = malloc((newStrLen + 2) % 8)
+    //str1Len += 2
+    asm
+    mov esi, [str1]
+    mov edi, [newStr]
+    mov ecx, [str1Len]
+    rep movsb
+    mov edi, [newStr]
+    mov ecx, [str1Len]
+    add edi, ecx
+    mov esi, [str2]
+    mov ecx, [str2Len]
+    rep movsb
+    mov eax, [newStrLen]
+    mov edi, [newStr]
+    mov byte[eax + edi], 0
+    asm
+    
+    return newStr
+}
+
+defif BASESTRING == BSTRINGW
+string* strcopy (string* str)
+{
+    int32 strLen = qsr.len_string(str)
+    strLen *= 2
+    string* newStr = malloc(strLen + 2)
+    
+    asm
+    mov esi, [str]
+    mov edi, [newStr]
+    mov ecx, [strLen]
+    rep movsb
+    asm
+    
+    return newStr
+}
+defif BASESTRING == BSTRINGA
+byte* strcopy (byte* str)
+{
+    int32 strLen = qsr.len_string(str)
+    string* newStr = malloc(strLen + 1)
+    
+    asm
+    mov esi, [str]
+    mov edi, [newStr]
+    mov ecx, [strLen]
+    rep movsb
+    asm
+    
+    return newStr
+}
+
+defif BASESTRING == BSTRINGW
+int32 strif(string* str1, string* str2)
+{
+    int32 str1Len = qsr.len_string(str1)
+    int32 str2Len = qsr.len_string(str2)
+    
+    if (str1Len != str2Len) return 0
+    else {
+        asm
+        mov edi, [str1]
+        mov esi, [str2]
+        asm
+        enumerator int32 index, str1Len
+        {
+            asm
+            mov eax, [index]
+            imul eax, 2
+            mov dx, word [esi + eax]
+            cmp word [edi + eax], dx
+            jne .strif.closeFalse
+            cmp word [edi + eax], 0
+            je .strif.close
+            asm
+        }
+        .strif.close:
+        return 1
+        .strif.closeFalse:
+        return 0
+    }
+}
+defif BASESTRING == BSTRINGA
+int32 strif(byte* str1, byte* str2)
+{
+    int32 str1Len = qsr.len_string(str1)
+    int32 str2Len = qsr.len_string(str2)
+    
+    if (str1Len != str2Len) return 0
+    else {
+        asm
+        mov edi, [str1]
+        mov esi, [str2]
+        asm
+        enumerator int32 index, str1Len
+        {
+            asm
+            mov eax, [index]
+            mov dl, byte [esi + eax]
+            cmp byte [edi + eax], dl
+            jne .strif.closeFalse
+            cmp byte [edi + eax], 0
+            je .strif.close
+            asm
+        }
+        .strif.close:
+        return 1
+        .strif.closeFalse:
+        return 0
+    }
+}
+
+
+defif BASESTRING == BSTRINGW
+string* strof(string* str, int32 startIndex, int32 count)
+{
+    int32 strLen = qsr.len_string(str) 
+    if strLen - startIndex < count { return str }
+    if count == 0 return str
+    int32 newStrLen = count + 1
+    newStrLen *= 2
+    string* newStr = malloc(newStrLen)
+
+    asm
+    mov edi, [str]
+    mov eax, [startIndex]
+    imul eax, 2
+    add edi, eax
+    mov esi, [newStr]
+    asm
+
+    enumerator int32 index, count
+    {
+        asm
+        mov eax, [index]
+        imul eax, 2
+        mov dx, word [eax + edi]
+        mov word [esi + eax], dx
+        mov eax, [count]
+        asm
+    }
+    asm
+    mov esi, [newStr]
+    mov eax, [count]
+    imul eax, 2
+    mov dx, 0
+    mov [esi + eax], dx
+    asm
+    .strof.close:
+    return newStr
+}
+defif BASESTRING == BSTRINGA
+byte* strof(byte* str, int32 startIndex, int32 count)
+{
+    int32 strLen = qsr.len_string(str) 
+    if strLen - startIndex < count { return str }
+    if count == 0 return str
+    int32 newStrLen = count + 1
+    string* newStr = malloc(newStrLen)
+
+    asm
+    mov edi, [str]
+    mov eax, [startIndex]
+    add edi, eax
+    mov esi, [newStr]
+    asm
+
+    enumerator int32 index, count
+    {
+        asm
+        mov eax, [index]
+        mov dl, byte [eax + edi]
+        mov byte [esi + eax], dl
+        mov eax, [count]
+        asm
+    }
+    asm
+    mov esi, [newStr]
+    mov eax, [count]
+    mov dl, 0
+    mov byte [esi + eax], dl
+    asm
+    .strof.close:
+    return newStr
+}
+
+defif BASESTRING == BSTRINGW
+string* replace(string* str, string* oldStr, string* newStr)
+{
+    int32 strLen = qsr.len_string(str)
+    int32 oldStrLen = qsr.len_string(oldStr)
+    int32 newStrLen = qsr.len_string(newStr)
+    
+    int32 countStrToReplace
+    int32 index = 0
+    while (index != strLen)
+    {
+        string* __str = strof(str, index, oldStrLen)
+        if strif(__str, oldStr) == 1
+        {
+            countStrToReplace++
+        }
+        if __str != str mfree(__str)
+        index++
+    }
+    
+    int32 finalStrLen = strLen - ((oldStrLen * countStrToReplace) - (newStrLen * countStrToReplace))
+    string* finalStr = malloc(finalStrLen * 2 + 2)
+    index = 0
+    while (index != strLen)
+    {
+        string* _str = strof(str, index, oldStrLen)
+        if strif(_str, oldStr) == 1
+        {
+            finalStr = concat(finalStr, newStr)
+            index += (oldStrLen-1)
+        } else {
+            finalStr = concat(finalStr, strof(str, index, 1))
+        }
+        index++
+    }
+    return finalStr
+}
+defif BASESTRING == BSTRINGA
+byte* replace(byte* str, byte* oldStr, byte* newStr)
+{
+    int32 strLen = qsr.len_string(str)
+    int32 oldStrLen = qsr.len_string(oldStr)
+    int32 newStrLen = qsr.len_string(newStr)
+    
+    int32 countStrToReplace
+    int32 index = 0
+    while (index != strLen)
+    {
+        byte* __str = strof(str, index, oldStrLen)
+        if strif(__str, oldStr) == 1
+        {
+            countStrToReplace++
+        }
+        if __str != str mfree(__str)
+        index++
+    }
+    
+    int32 finalStrLen = strLen - ((oldStrLen * countStrToReplace) - (newStrLen * countStrToReplace))
+    byte* finalStr = malloc(finalStrLen + 1)
+    index = 0
+    while (index != strLen)
+    {
+        byte* _str = strof(str, index, oldStrLen)
+        if strif(_str, oldStr) == 1
+        {
+            finalStr = concat(finalStr, newStr)
+            index += (oldStrLen-1)
+        } else {
+            finalStr = concat(finalStr, strof(str, index, 1))
+        }
+        index++
+    }
+    return finalStr
+}
+
+/*defif BASESTRING == BSTRINGW
+string* replace2(string* str, string* oldStr, string* newStr)
+{
+    int32 strLen = qsr.len_string(str)
+    int32 oldStrLen = qsr.len_string(oldStr)
+    int32 newStrLen = qsr.len_string(newStr)
+    
+    if (strLen < oldStrLen) return str
+    
+    int32 letStrs = strLen / oldStrLen
+    Array @int32 array = Array.init @int32(letStrs)
+    int32  count
+    
+    int32 index = 0
+    while (index != strLen)
+    {
+        string* _str = strof(str, index, oldStrLen)
+        if strif(_str, oldStr) == 1
+        {
+            //qsr.p_printf("\nAdd: ")
+            //printq @int32 (index)
+            array.Items[count] = index
+            count++
+        }
+        index++
+    }
+    //qsr.p_printf("\nReplace Step 2")
+    //Console.getch()
+    if (count == 0) return str
+ 
+    int32 finalStrLen = strLen - ((oldStrLen*count) - (newStrLen*count))
+    string* finalStr //= malloc((finalStrLen*2)+2)
+
+    //qsr.p_printf("\nReplace Step 3\nCount: ")
+    //printq @int32 (count)
+    //Console.getch()
+    int32 offset
+    int32 temp
+    string* ofStr
+    string* tempStr
+    //ofStr = strof(str, 0, 1)
+    //finalStr = concat(ofStr, newStr)
+    
+    //enumerator int32 j, count
+    int32 j
+    int32 sf
+    iter count
+    {
+        temp = array.Items[j]
+        sf = temp
+        temp -= offset
+        qsr.p_printf("\nstr: ") qsr.p_printf(str)
+        qsr.p_printf("\narray[j]: ") printq @int32 (array.Items[j])
+        qsr.p_printf("\ntemp: ") printq @int32 (temp)
+        qsr.p_printf("\noffset: ") printq @int32 (offset) Console.endl()
+        Console.getch()
+        ofStr = strof(str, array.Items[j], oldStrLen)
+        offset = temp + oldStrLen
+        //qsr.p_printf(ofStr)
+        //qsr.p_printf(" | ")
+        //qsr.p_printf(newStr)
+        //Console.getch()
+        tempStr = concat(ofStr, newStr)
+        //qsr.p_printf("\tempStr: ") qsr.p_printf(tempStr)
+        finalStr = concat(finalStr, tempStr)
+        //finalStr = concat(ofStr, newStr)
+        
+        //qsr.p_printf("\nfinalStr: ")
+        //qsr.p_printf(finalStr) Console.endl() Console.endl() Console.endl()
+        asm
+        mov eax, [count]
+        asm
+        j++
+    }
+    
+    qsr.p_printf("\nstr: ") qsr.p_printf(str)
+    qsr.p_printf("\n1: ") printq @int32 (offset)
+    qsr.p_printf("\n2: ") printq @int32 (strLen - offset)
+    printq @int32 (strLen)
+    //ofStr = strof(str, offset, strLen - offset)
+    qsr.p_printf("\n3: ") qsr.p_printf(finalStr)
+    qsr.p_printf("\n4: ") qsr.p_printf(ofStr) Console.endl()
+    if ((finalStrLen - (offset + 1)) != 0)
+    {
+        string* tStr = strof(str, offset, strLen - offset)
+        finalStr = concat(finalStr, tStr)
+    }
+    return finalStr
+}*/
+
+defif BASESTRING == BSTRINGW
+void qsr.clear (int32 strs, int32 len)
+{
+    int32 hConsole
+    getConsoleHandle(&hConsole)
+    
+    SetConsoleCursorPosition(hConsole, 0)
+    enumerator int32 i, strs
+    {
+        enumerator int32 j, len
+        {
+            qsr.p_printf(" ")
+        }
+        qsr.p_printf("\n")
+    }
+    SetConsoleCursorPosition(hConsole, 0)
+}
+defif BASESTRING == BSTRINGA
+void qsr.clear (int32 strs, int32 len)
+{
+    int32 hConsole
+    getConsoleHandle(&hConsole)
+    
+    SetConsoleCursorPosition(hConsole, 0)
+    enumerator int32 i, strs
+    {
+        enumerator int32 j, len
+        {
+            qsr.p_printf(A" ")
+        }
+        qsr.p_printf(A"\n")
+    }
+    SetConsoleCursorPosition(hConsole, 0)
+}
+
+defif BASESTRING == BSTRINGW
+string* read_lineq ()
+{
+    string* str = malloc (1024 + 2)
+    
+    int32 readChars
+    ReadConsoleW(GetStdHandle(-10), str, 512, &readChars, 0)
+    
+    asm
+    mov ecx, [readChars]
+    sub ecx, 2
+    shl ecx, 1
+    add ecx, [str]
+    mov word [ecx], 0
+    asm
+    return str
+}
+defif BASESTRING == BSTRINGA
+byte* read_lineq ()
+{
+    byte* str = malloc (512 + 1)
+    
+    int32 readChars
+    ReadConsoleW(GetStdHandle(-10), str, 512, &readChars, 0)
+    
+    asm
+    mov ecx, [readChars]
+    sub ecx, 1
+    add ecx, [str]
+    mov byte [ecx], 0
+    asm
+    return str
+}
+
+defif BASESTRING == BSTRINGW
+{
+operator string* +(string* left, string* right)
+{
+    string* _resualt = concat (left, right)
+    return _resualt
+}
+operator string* +(int left, string* right)
+{
+    string* _left = qsr.int_to_str(left)
+    string* _resualt = concat (_left, right)
+    if qsr.len_string(_left) != 1 mfree(_left)
+    return _resualt
+}
+operator string* +(string* left, int right)
+{
+    string* _right = qsr.int_to_str(right)
+    string* _resualt = concat (left, _right)
+    if qsr.len_string(_right) > 1 mfree(_right)
+    return _resualt
+}
+operator string* -(string* left, int right)
+{
+    int leftLen = qsr.len_string(left)
+    string* _resualt = strof(left, 0, leftLen - right)
+    return _resualt
+}
+operator string* -(string* left, string* right)
+{
+    string* _resualt = replace (left, right, "")
+    return _resualt
+}
+operator string* %(string* left, string* right)
+{
+    int leftLen = qsr.len_string(left)
+    int rightLen = qsr.len_string(right)
+    if (leftLen < rightLen) return left
+    string* _resualt = strof(left, 0, leftLen - rightLen)
+    return _resualt
+}
+operator string* /(string* left, string* right)
+{
+    int leftLen = qsr.len_string(left)
+    int rightLen = qsr.len_string(right)
+    if (leftLen < rightLen) return left
+    string* _resualt = strof(left, 0, leftLen / rightLen)
+    return _resualt
+}
+}
+
+
+defif BASESTRING == BSTRINGA
+{
+operator byte* +(byte* left, byte* right)
+{
+    byte* _resualt = concat (left, right)
+    return _resualt
+}
+operator byte* +(int left, byte* right)
+{
+    byte* _left = qsr.int_to_str(left)
+    byte* _resualt = concat (_left, right)
+    if qsr.len_string(_left) != 1 mfree(_left)
+    return _resualt
+}
+operator byte* +(byte* left, int right)
+{
+    byte* _right = qsr.int_to_str(right)
+    byte* _resualt = concat (left, _right)
+    if qsr.len_string(_right) > 1 mfree(_right)
+    return _resualt
+}
+operator byte* -(byte* left, int right)
+{
+    int leftLen = qsr.len_string(left)
+    byte* _resualt = strof(left, 0, leftLen - right)
+    return _resualt
+}
+operator byte* -(string* left, string* right)
+{
+    byte* _resualt = replace (left, right, A"")
+    return _resualt
+}
+operator byte* %(byte* left, byte* right)
+{
+    int leftLen = qsr.len_string(left)
+    int rightLen = qsr.len_string(right)
+    if (leftLen < rightLen) return left
+    byte* _resualt = strof(left, 0, leftLen - rightLen)
+    return _resualt
+}
+operator byte* /(byte* left, byte* right)
+{
+    int leftLen = qsr.len_string(left)
+    int rightLen = qsr.len_string(right)
+    if (leftLen < rightLen) return left
+    byte* _resualt = strof(left, 0, leftLen / rightLen)
+    return _resualt
+}
+}

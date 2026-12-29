@@ -1,0 +1,52 @@
+int32 ConvertToInt32 (T data) @T
+{
+	asm
+	mov eax, dword [data]
+    ret
+	asm
+}
+
+int16 ConvertToInt16 (T data) @T
+{
+	asm
+	xor eax, eax
+	mov ax, word [data]
+    ret
+	asm
+}
+
+int8 ConvertToInt8 (T data) @T
+{
+	asm
+	xor eax, eax
+	mov al, byte [data]
+    ret
+	asm
+}
+
+int32 ConvertStringToInt (string* str)
+{
+    string* temp
+    int32 resualt
+    int32 len =  qsr.len_string(str)
+    //Console.endl()
+    //printq @int32(len)
+    //Console.endl()
+    enumerator int32 i, len
+    {
+        resualt *= 10
+        temp = strof(str, i, 1)
+        if strif(temp, "0") == 1 resualt = resualt
+        if strif(temp, "1") == 1 resualt += 1
+        if strif(temp, "2") == 1 resualt += 2
+        if strif(temp, "3") == 1 resualt += 3
+        if strif(temp, "4") == 1 resualt += 4
+        if strif(temp, "5") == 1 resualt += 5
+        if strif(temp, "6") == 1 resualt += 6
+        if strif(temp, "7") == 1 resualt += 7
+        if strif(temp, "8") == 1 resualt += 8
+        if strif(temp, "9") == 1 resualt += 9
+        mfree(temp)
+    }
+    return resualt
+}

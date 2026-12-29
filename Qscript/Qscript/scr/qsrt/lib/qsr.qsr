@@ -1,0 +1,640 @@
+include 'win32a.inc'
+
+macro qsr.printf message
+{
+    push ebx
+    mov edi, message
+    call qsr_len_string
+    push 0
+    push qsr.Console.ConsoleTempPtr
+    push ebx
+    push edi
+    push [qsr.Console.ConsoleHandle]
+    call [WriteConsoleA]
+    pop ebx
+}
+macro qsr.printfl message
+{
+	push message
+	push strFormat
+	call [printf]
+	add esp, 8
+	Console.endl
+}
+macro qsr.printc 
+{
+	mov [qsr.Console.ConsoleChar], al
+ 
+    push ebx
+    push 0
+    push qsr.Console.ConsoleTempPtr
+    push 1
+    push qsr.Console.ConsoleChar
+    push [qsr.Console.ConsoleHandle]
+    call [WriteConsoleA]
+    pop ebx
+}
+macro qsr.printv message
+{
+	push message
+	push varFormat
+	call [printf]
+	add esp, 8
+}
+macro qsr.printva message
+{
+	push ebx
+    push eax
+    mov eax, [message]
+    call qsr_uint_to_str
+    call qsr_len_string
+    push 0
+    push qsr.Console.ConsoleTempPtr
+    push ebx
+    push edi
+    push [qsr.Console.ConsoleHandle]
+    call [WriteConsoleA]
+    pop eax
+    pop ebx
+}
+macro qsr.printvaf message
+{
+	sub esp, 8
+    fld dword [message]
+    fstp qword [esp]
+    push floatFormat
+    call [printf]
+    add esp, 12
+}
+macro Console.getch 
+{
+	call [getch]
+}
+macro Console.endl 
+{
+	push endl
+	push strFormat
+	call [printf]
+	add esp, 8
+}
+macro Console.cin var
+{
+	lea eax, [var]
+	push eax
+	push varFormat
+	call [scanf]
+	add esp, 8
+}
+macro Console.clear 
+{
+	invoke  WriteConsoleA, [qsr.Console.ConsoleHandle], clear, 6, qsr.Console.ConsoleTempPtr, 0
+}
+macro Array.init list,len,size
+{
+	lea ecx, [list]
+	mov [ecx], esp
+    mov eax, size
+	mov ebx, len
+	imul eax, ebx
+	sub esp, eax
+	mov eax, len
+	
+	lea ecx, [list]
+	add ecx, 4
+	mov [ecx], dword eax
+	
+	lea ecx, [list]
+	add ecx, 8
+    mov [ecx], dword size
+}
+macro Array.clear list
+{
+	mov eax, [list.Count]
+	mov ebx, [list.ItemSize]
+	imul eax, ebx
+	add esp, eax
+	mov [list.Items], 0
+	mov [list.Count], 0
+	mov [list.ItemSize], 0
+}
+macro qsr.GetConsoleHandle 
+{
+    invoke GetStdHandle, STD_OUTPUT_HANDLE
+    mov [qsr.Console.ConsoleHandle], eax
+    xor eax, eax
+}
+macro qsr.GetHeapHandle 
+{
+	invoke GetProcessHeap
+	mov [qsr.Heap.Handle], eax
+	
+	
+	
+	xor eax, eax
+}
+macro qsr.AllocPool poolSize
+{
+    push dword [poolSize]
+	push dword HEAP_ZERO_MEMORY
+	push dword [qsr.Heap.Handle]
+	call [HeapAlloc]
+	
+	
+    
+	mov [qsr.Pool.PoolPtr], eax
+	mov ecx, [poolSize]
+	mov [qsr.Pool.PoolMaxSize], ecx
+	mov [qsr.Pool.PoolEnd], eax
+}
+macro qsr.PoolPrint 
+{
+push str_const_0
+call printq_string
+mov eax, [qsr.Heap.Handle]
+push eax
+call printq_int32
+Console.endl 
+push str_const_1
+call printq_string
+mov eax, [qsr.Pool.PoolPtr]
+push eax
+call printq_int32
+Console.endl 
+push str_const_2
+call printq_string
+mov eax, [qsr.Pool.PoolTotalSize]
+push eax
+call printq_int32
+Console.endl 
+push str_const_3
+call printq_string
+mov eax, [qsr.Pool.PoolMaxSize]
+push eax
+call printq_int32
+Console.endl 
+push str_const_4
+call printq_string
+mov eax, [qsr.Pool.PoolItemCount]
+push eax
+call printq_int32
+Console.endl 
+}
+struct heap
+    Handle dd 0
+    Error dd 0
+ends
+struct poolFrame
+    PoolPtr dd 0
+    PoolMaxSize dd 0
+    PoolTotalSize dd 0
+    PoolEnd dd 0
+    PoolItemCount dd 0
+ends
+struct console
+    ConsoleHandle dd 0
+    ConsoleBuffer dd 0
+    ConsoleTempPtr dd 0
+    ConsoleCharBuffer db 0
+    ConsoleChar db 0
+    ConsoleBytesRead dd 0
+ends
+struct Qsr
+    Console console
+    Pool poolFrame
+    Heap heap
+ends
+struct Person
+    age dd 0
+ends
+macro Nums.init list,len,size
+{
+    lea ecx, [list]
+	mov [ecx], esp
+    mov eax, size
+	mov ebx, len
+	imul eax, ebx
+	sub esp, eax
+	mov eax, len
+	
+	lea ecx, [list]
+	add ecx, 4
+	mov [ecx], dword eax
+	
+	lea ecx, [list]
+	add ecx, 8
+    mov [ecx], dword size
+}
+struct StringArray
+    value dd 0
+    count dd 0
+    itemSize dd 0
+ends
+struct String
+    str dd 0
+ends
+struct Array_int32
+    Items dd 0
+    Count dd 0
+    ItemSize dd 0
+ends
+struct Nums_int32
+    Items dd 0
+    Count dd 0
+    ItemSize dd 0
+ends
+struct Nums_string
+    Items dd 0
+    Count dd 0
+    ItemSize dd 0
+ends
+
+section '.data' data readable writable
+str_const_0 db 'HeapHandle = ', 0
+str_const_1 db 'PoolPtr = ', 0
+str_const_2 db 'PoolTotalSize = ', 0
+str_const_3 db 'PoolMaxSize = ', 0
+str_const_4 db 'PoolItemCount = ', 0
+str_const_5 db '<<< QscriptNt Console >>', 0
+str_const_6 db 'list.Items[5]=', 0
+str_const_7 db '%s', 0
+str_const_8 db '%d', 0
+str_const_9 db 'FDF', 0
+str_const_10 db 'Console.ConsoleHandle = ', 0
+str_const_11 db 'Testing', 0
+str_const_12 db 'print(', 0
+str_const_13 db ')', 0
+str_const_14 db 'Fuck Off', 0
+str_const_15 db 'ds', 0
+str_const_16 db '12.4f >= 12.3f', 0
+str_const_17 db 'push in low pool', 0
+str_const_18 db 'Tick:', 0
+str_const_19 db 'Tick Fibonacci:', 0
+str_const_20 db 'Sudo', 0
+str_const_21 db 'Sudo2', 0
+str_const_22 db 'Numbers.Items: ', 0
+str_const_23 db 'Numbers.Count: ', 0
+str_const_24 db 'Numbers.ItemSize: ', 0
+str_const_25 db '9 => ', 0
+str_const_26 db 'Items[', 0
+str_const_27 db '] = ', 0
+str_const_28 db 'Player', 0
+str_const_29 db 'Hello World!!', 0
+str_const_30 db 'String Testing1...', 0
+str_const_31 db 'String Testing2...', 0
+str_const_32 db 'test', 0
+str_const_33 db '== -- test == test -- ==', 0
+str_const_34 db '0', 0
+SIZE_HEAP = sizeof.heap
+SIZE_POOLFRAME = sizeof.poolFrame
+SIZE_CONSOLE = sizeof.console
+SIZE_QSR = sizeof.Qsr
+PoolSegment dd 0
+PoolSegments dd 0
+qsr Qsr 0
+arrayHeapTest dd 0
+arrayHeapTestI dd 0
+arrayHeapTestI2 dd 0
+SIZE_PERSON = sizeof.Person
+qrell dd 0
+age dd 0
+list Array_int32 0
+i dd 0
+sd dd 0
+gchars Array_int32 0
+gcharsI dd 0
+chsi dd 0
+adsd dd 0
+dff db 0
+dffs dd 0
+size dd 0
+sizeofTest dw 0
+float_const_0 dd 12.4f
+float_const_1 dd 12.3f
+tick dd 0
+tick2 dd 0
+dsss dd 0
+tick2_temp dd 0
+sudo Array_int32 0
+sudo2 Array_int32 0
+numbers Nums_int32 0
+ini dd 0
+ni dd 0
+StringTest Nums_string 0
+strI1 dd 0
+SIZE_STRINGARRAY = sizeof.StringArray
+SIZE_STRING = sizeof.String
+fg String 0
+testStr StringArray 0
+ifStrTest String 0
+irepn dd 0
+irep dd 0
+SIZE_ARRAY_INT32 = sizeof.Array_int32
+SIZE_NUMS_INT32 = sizeof.Nums_int32
+SIZE_NUMS_STRING = sizeof.Nums_string
+
+section '.code' code readable executable
+proc qsr_len_string
+push edi
+xor ebx,ebx
+.next_iter: 
+cmp [edi+ebx],byte 0
+je .close
+inc ebx
+jmp .next_iter
+.close: 
+pop edi
+ret 
+qsr_len_string.retn: 
+ret 
+endp 
+proc qsr_uint_to_str
+push ebx
+push ecx
+push edx
+mov edi,qsr.Console.ConsoleBuffer + 11
+mov byte [edi],0
+dec edi
+mov ebx,10
+test eax,eax
+jnz .convert
+mov byte [edi],'0'
+jmp .done
+.convert: 
+xor edx,edx
+div ebx
+add dl,'0'
+mov [edi],dl
+dec edi
+test eax,eax
+jnz .convert
+.done: 
+inc edi
+pop edx
+pop ecx
+pop ebx
+ret 
+qsr_uint_to_str.retn: 
+ret 
+endp 
+proc qsr.getTick
+local resualt dd 0
+invoke GetTickCount
+mov [resualt],eax
+mov eax,dword [resualt]
+jmp qsr.getTick.return
+qsr.getTick.return: 
+qsr.getTick.retn: 
+ret 
+endp 
+proc malloc size:DWORD
+add [size],4
+mov eax,dword [size]
+local resualtPtr dd 0
+mov eax,dword [qsr.Pool.PoolEnd]
+add eax,4
+mov [resualtPtr],eax
+mov ecx,dword [qsr.Pool.PoolEnd]
+mov edx,dword [size]
+sub edx,4
+mov [ecx],edx
+mov eax,dword [qsr.Pool.PoolEnd]
+add eax,[size]
+mov [qsr.Pool.PoolEnd],eax
+mov eax,dword [qsr.Pool.PoolTotalSize]
+add eax,[size]
+mov [qsr.Pool.PoolTotalSize],eax
+inc [qsr.Pool.PoolItemCount]
+mov eax,dword [qsr.Pool.PoolItemCount]
+mov eax,dword [resualtPtr]
+jmp malloc.return
+malloc.return: 
+malloc.retn: 
+ret 
+endp 
+proc Console.Write form:DWORD ,data:DWORD
+local format dd 0
+mov eax,dword [form]
+cmp [eax],word '%s'
+je .ConsoleWrite.fl1
+jne .ConsoleWrite.fl2
+.ConsoleWrite.fl1: 
+mov [format],0
+jmp .ConsoleWrite.fl
+.ConsoleWrite.fl2: 
+mov [format],1
+.ConsoleWrite.fl: 
+cmp [format],0
+jne false0
+mov eax,dword [data]
+qsr.printf eax
+false0: 
+cmp [format],1
+jne false1
+qsr.printva data
+false1: 
+Console.Write.retn: 
+ret 
+endp 
+proc Console.WriteLine form:DWORD ,data:DWORD
+local format dd 0
+mov eax,dword [form]
+cmp [eax],word '%s'
+je .ConsoleWriteLine.fl1
+jne .ConsoleWriteLine.fl2
+.ConsoleWriteLine.fl1: 
+mov [format],0
+jmp .ConsoleWriteLine.fl
+.ConsoleWriteLine.fl2: 
+mov [format],1
+.ConsoleWriteLine.fl: 
+cmp [format],0
+jne false2
+mov eax,dword [data]
+qsr.printf eax
+false2: 
+cmp [format],1
+jne false3
+qsr.printva data
+false3: 
+Console.endl 
+Console.WriteLine.retn: 
+ret 
+endp 
+proc write form:DWORD ,data:DWORD
+local format dd 0
+mov eax,dword [form]
+cmp [eax],word '%s'
+je .ConsoleWrite.fl1
+jne .ConsoleWrite.fl2
+.ConsoleWrite.fl1: 
+mov [format],0
+jmp .ConsoleWrite.fl
+.ConsoleWrite.fl2: 
+mov [format],1
+.ConsoleWrite.fl: 
+cmp [format],0
+jne false4
+mov eax,dword [data]
+qsr.printf eax
+false4: 
+cmp [format],1
+jne false5
+qsr.printva data
+false5: 
+write.retn: 
+ret 
+endp 
+proc writeln form:DWORD ,data:DWORD
+local format dd 0
+mov eax,dword [form]
+cmp [eax],word '%s'
+je .ConsoleWriteLine.fl1
+jne .ConsoleWriteLine.fl2
+.ConsoleWriteLine.fl1: 
+mov [format],0
+jmp .ConsoleWriteLine.fl
+.ConsoleWriteLine.fl2: 
+mov [format],1
+.ConsoleWriteLine.fl: 
+cmp [format],0
+jne false6
+mov eax,dword [data]
+qsr.printf eax
+false6: 
+cmp [format],1
+jne false7
+qsr.printva data
+false7: 
+Console.endl 
+writeln.retn: 
+ret 
+endp 
+proc qsr.init poolSize:DWORD
+qsr.GetConsoleHandle 
+qsr.GetHeapHandle 
+qsr.AllocPool poolSize
+qsr.printfl str_const_5
+qsr.init.retn: 
+ret 
+endp 
+proc fntest1
+mov eax,32
+jmp fntest1.return
+fntest1.return: 
+fntest1.retn: 
+ret 
+endp 
+proc fntest2 n:DWORD
+mov eax,dword [n]
+add eax,[n]
+jmp fntest2.return
+fntest2.return: 
+fntest2.retn: 
+ret 
+endp 
+proc fibonacci nnn:DWORD
+cmp [nnn],1
+jg false10
+mov eax,dword [nnn]
+jmp fibonacci.return
+jmp elses0
+false10: 
+mov eax,dword [nnn]
+sub eax,1
+push eax
+call fibonacci
+push eax
+mov eax,dword [nnn]
+sub eax,2
+push eax
+call fibonacci
+mov ebx,eax
+pop eax
+add eax,ebx
+jmp fibonacci.return
+elses0: 
+fibonacci.return: 
+fibonacci.retn: 
+ret 
+endp 
+proc printq_string data:DWORD
+local format dd 0
+mov [format],dword 1
+local form db 0
+mov [form],250
+add [form],10
+jc .trueP
+jmp .falseP
+.trueP: 
+mov [format],0
+.falseP: 
+cmp [format],0
+jne false12
+mov eax,dword [data]
+qsr.printf eax
+false12: 
+cmp [format],1
+jne false13
+cmp [data],0
+jne .falseD
+qsr.printf str_const_34
+.falseD: 
+qsr.printva data
+false13: 
+printq_string.retn: 
+ret 
+endp 
+proc printq_int32 data:DWORD
+local format dd 0
+mov [format],dword 1
+local form dd 0
+mov [form],250
+add [form],10
+jc .trueP
+jmp .falseP
+.trueP: 
+mov [format],0
+.falseP: 
+cmp [format],0
+jne false14
+mov eax,dword [data]
+qsr.printf eax
+false14: 
+cmp [format],1
+jne false15
+cmp [data],0
+jne .falseD
+qsr.printf str_const_34
+.falseD: 
+qsr.printva data
+false15: 
+printq_int32.retn: 
+ret 
+endp 
+proc printq_int8 data:DWORD
+local format dd 0
+mov [format],dword 1
+local form db 0
+mov [form],250
+add [form],10
+jc .trueP
+jmp .falseP
+.trueP: 
+mov [format],0
+.falseP: 
+cmp [format],0
+jne false16
+mov eax,dword [data]
+qsr.printf eax
+false16: 
+cmp [format],1
+jne false17
+cmp [data],0
+jne .falseD
+qsr.printf str_const_34
+.falseD: 
+qsr.printva data
+false17: 
+printq_int8.retn: 
+ret 
+endp 

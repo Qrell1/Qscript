@@ -99,6 +99,18 @@ namespace Qscript
             Syntax.SyntaxError($"Ожидался Токен:{_types}", tokens[pos]); // На позиции:{pos} 
             return false;
         }
+
+        private bool peek(TT type, string value)
+        {
+            if (pos < tokens.Count)
+            {
+                Token token = tokens[pos];
+                if (token.type == type && token.value == value)
+                    return true;
+            }
+            return false;
+        }
+
         private void skip()
         {
             pos++;
@@ -122,6 +134,8 @@ namespace Qscript
                     while (true)
                     {
                         if (tokens[ps].value == "@") { z++; ps++; }
+                        //else if (tokens[ps].type == TT.VAR) { ps++; }
+                        else if (tokens[ps].value == ".") { ps++; }
                         else if (tokens[ps].value == ",") { ps++; }
                         else if (tokens[ps].value == "*") { ps++; }
                         else if (tokens[ps].type == TT.VAR && (tokens[ps+1].value == "," || tokens[ps+1].value == "*" || tokens[ps+1].value == "@")) { ps++; }
@@ -191,7 +205,8 @@ namespace Qscript
 
                 if (!peek(TT.RPAR))
                 {
-                    throw new Exception($"Ожидалась закрывающая скобка на позиции {pos}");
+                    Syntax.SyntaxError($"Ожидалась закрывающая скобка", tokens[pos]);
+                    Console.ReadKey();
                 }
                 skip();
                 return node;
@@ -205,7 +220,21 @@ namespace Qscript
         {
             Token token = take();
             if (token.type == TT.SEM) Syntax.SyntaxError("Мдамс получается ты тут накосячил. Честно я не знаю как.\n Но совет если при вызове функции не передаёшь аргументы всегда пиши ()!", new CommonNode(getNodeType(token.type), token));
-            
+
+            if (peek(TT.LK))
+            {
+                CommonNode offsetNode = null;
+                CommonNode varNode = new CommonNode(NT.VAR, token);
+
+                while (peek(TT.LK))
+                {
+                    offsetNode = new CommonNode(NT.OFFSET, take());
+                    offsetNode.childs.Add(parseFormula()); expect(TT.RK); skip();
+                    offsetNode.childs.Add(varNode);
+                    varNode = offsetNode;
+                }
+                return offsetNode;
+            }
             if (token.value == "{")
             {
                 return parseOffsetBody(token);
@@ -303,6 +332,12 @@ namespace Qscript
                 //node = parseCall(node);
                 addr.childs.Add(node);
                 return addr;
+            }
+            if (token.type == TT.ENUMOF)
+            {
+                expect(TT.TS); skip(); expect(TT.VAR);
+                CommonNode enumofNode = new CommonNode(NT.ENUMOF, take());
+                return enumofNode;
             }
             if (token.type == TT.SIZEOF)
             {
@@ -797,6 +832,7 @@ namespace Qscript
                 while (peek(TT.VAR))
                 {
                     CommonNode type = new CommonNode(NT.TYPE, take());
+                    type = tryParseVarPath(type);
                     if (peek(TT.OPER) && tokens[pos].value == "*")
                     {
                         skip();
@@ -820,6 +856,7 @@ namespace Qscript
                 while (peek(TT.VAR))
                 {
                     CommonNode type = new CommonNode(NT.TYPE, take());
+                    type = tryParseVarPath(type);
                     if (peek(TT.OPER) && tokens[pos].value == "*")
                     {
                         skip();
@@ -894,6 +931,27 @@ namespace Qscript
             varNode.childs.Add(typeNode);
 
             varNode = tryParseVarPath(varNode);
+
+            if (peek(TT.LK))
+            {
+                CommonNode arrayNode = new CommonNode(NT.STATICARRAY, take());
+                arrayNode.childs.Add(varNode);
+                while (peek(TT.NUMBER))
+                {
+                    CommonNode counterNode = new CommonNode(NT.COUNTERARRAY, take());
+                    arrayNode.childs.Add(counterNode);
+                    expect(TT.RK); skip();
+                    if (peek(TT.LK)) skip();
+                }
+                if (peek(TT.LFIG))
+                {
+                    CommonNode bodyStack = parseOffsetBody();
+                    bodyStack.type = NT.STACK;
+                    arrayNode.childs.Add(bodyStack);
+                }
+
+                return arrayNode;
+            }
 
             if (peek(TT.SEM))
             {
@@ -1465,6 +1523,18 @@ namespace Qscript
                 varNode = tryParseVarPath(varNode);
                 varNode.childs.Add(typeNode);
 
+                if (peek(TT.LK))
+                {
+                    CommonNode arrayNode = new CommonNode(NT.STATICARRAY, tokens[pos]);
+                    while (peek(TT.LK))
+                    {
+                        skip();
+                        if (peek(TT.NUMBER))
+                            arrayNode.childs.Add(new CommonNode(NT.COUNTERARRAY, take()));
+                        expect(TT.RK); skip();
+                    }
+                    varNode.childs[0].childs.Add(arrayNode);
+                }
                 if (peek(TT.LPAR))
                 {
                     CommonNode args = parseVarWTypeSignature(); expect(new TT[] { TT.LFIG, TT.SEM, TT.OPER });
@@ -1972,6 +2042,7 @@ namespace Qscript
                 }
                 index++;
             }
+            root.enumsLens.Add(enumToken.value, index);
             return null;
         }
         private CommonNode parseOperator()
@@ -2082,11 +2153,20 @@ namespace Qscript
             
             while (!peek(TT.RFIG))
             {
-                offsetBody.childs.Add(parseFormula());
+                if (peek(TT.LFIG)) offsetBody.childs.Add(parseOffsetBody());
+                else offsetBody.childs.Add(parseFormula());
                 if (peek(TT.PS)) skip();
             }
             skip();
             return offsetBody;
+        }
+
+        private CommonNode parseEnumof()
+        {
+            skip();
+            expect(TT.TS); skip(); expect(TT.VAR);
+            CommonNode enumofNode = new CommonNode(NT.ENUMOF, take());
+            return enumofNode;
         }
 
         public ProgramNode parseCode()
@@ -2107,9 +2187,10 @@ namespace Qscript
             return root;
         }
 
+
         public CommonNode parse() // 33 keywords
         {
-            //Console.WriteLine($"{tokens[pos].value} {tokens[pos].type}");
+            //Console.WriteLine($"{tokens[pos].type} {tokens[pos].value} ");
             if (tokens[pos].value == ".")
             {
                 return parseTage();
@@ -2190,6 +2271,10 @@ namespace Qscript
             {
                 return parseOperator();
             }
+            if (peek(TT.ENUMOF))
+            {
+                return parseEnumof();
+            }    
             if (tokens[pos].value == "@")
             {
                 return parseAsm();

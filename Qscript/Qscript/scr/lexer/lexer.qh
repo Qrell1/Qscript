@@ -1,0 +1,644 @@
+
+enum TT
+{
+    ZERO, COMMENT,
+    ELSEIF, IF, ELSE, DEFIF,
+    FLOAT, NUMBER, HEX, LITHEX,
+    PREFIX, REGDECL, OPER, VARDECL,
+    ENDINCLUDE, ASMINCLUDE, INCLUDE, USING, 
+    NAMESPACE, EXTERNFUNC, EXTERNLIBRARY, EXTERN, FROM,
+    ASM, SEM, 
+    RETURN, BREAK, CONTINUE, JMP, 
+    LOOP, ITER, FOR, WHILE, ENUMERATOR, REPT,
+    LAMBDA, STRUCT, CLASS, ENUM, VIRTUAL, OVERRIDE, 
+    DEFINE, TYPEDEF, TYPEIF,
+    CONST, SECTION, NATIVE, INLINE, ASMINLINE, OPERATOR, 
+    SIZEOF, TYPEOF, ENUMOF, IN, MODIFIER, 
+    BOOL, VAR, CHAR, ASTRING, STRING, CSTRING,
+    LPAR, RPAR, PARS, LFIG, RFIG, LK, RK, LKN, RKN,
+    SPACE, TAB, N, PS, TS, TSS,
+    NULL
+}
+enum NT
+{
+    ZERO, COMMENT,
+    ELSEIF, IF, ELSE, DEFIF,
+    FLOAT, NUMBER, HEX, LITHEX,
+    PREFIX, REGDECL, OPER, VARDECL,
+    ENDINCLUDE, ASMINCLUDE, INCLUDE, USING,
+    NAMESPACE, EXTERNFUNC, EXTERNLIBRARY, EXTERN, FROM,
+    ASM, SEM,
+    RETURN, BREAK, CONTINUE, JMP,
+    LOOP, ITER, FOR, WHILE, ENUMERATOR, REPT,
+    LAMBDA, STRUCT, CLASS, ENUM, VIRTUAL, OVERRIDE,
+    DEFINE, TYPEDEF, TYPEIF,
+    CONST, SECTION, NATIVE, INLINE, ASMINLINE, OPERATOR,
+    SIZEOF, TYPEOF, ENUMOF, IN, MODIFIER,
+    BOOL, VAR, CHAR, ASTRING, STRING, CSTRING,
+    LPAR, RPAR, PARS, LFIG, RFIG, LK, RK, LKN, RKN,
+    SPACE, TAB, N, PS, TS, TSS,
+    NULL,
+    ROOT, 
+    ALLOCMEMSTATICOBJECT, ALLOCAGREGATE, REFVAR, BODY, OFFSETBODY, BBODY, STATICARRAY, COUNTERARRAY,
+    BINOPER, FLOATBINOPER,
+    FUNC,  CALL,
+    CMP,
+    ADDRESS,
+    PREUNAROPER, POSTUNAROPER,
+    REGUSE, TYPEOPER, SIGNATURE, OFFSET,
+    TAG, FUNCTEMPLETE, CONSTRUCTOR, DESTRUCTOR, DECLARATOR, ELSES, NAME, AIR,
+    TYPE, INDICATOR, PTR, 
+    STACK, USEADDRESSVAR,
+    STEP,
+    FLOATOPER, CALLADDRESS, CBODY, PARTICAL, ALIGMENT, STATICFUNCTION, REF
+}
+
+struct Token
+{
+    int32 id // for vector
+    string* value
+    TT type
+    int32 pos
+}
+
+struct Node
+{
+    int32 id // for vector
+    Token* token
+    NT type
+    Node* a
+    Node* b
+    Node* c
+    NodeEx* d
+}
+
+struct NodeEx
+{
+    int32 id
+    Token* token
+    NT type
+    List @Node childs
+}
+
+
+int32 LexCharOnly (string* str) // TS4   PS5  LK6 RK7 OP8 SPACE9 OTHER10
+{   
+    //int32 istr
+    asm
+    xor eax, eax
+    mov ecx, [str]
+    mov ax, word [ecx]
+    
+    mov ebx, eax
+    //mov [istr], eax
+    asm
+
+    $istr2// = istr
+    // TS4
+    if istr2 == 0x2E
+        return TT.TS
+    // PS5
+    if istr2 == 0x2C
+        return TT.PS
+    // LK6
+    if istr2 == C"["//0x28
+        return TT.LK
+    // RK7
+    if istr2 == C"]"//0x29
+        return TT.RK
+    // SPACE9
+    if istr2 == 0x20
+        return TT.SPACE
+    // COMMENT11
+    //if istr2 == 59
+    //    return TT.SEM
+    // STRING1
+    if istr2 == 34
+        return TT.STRING
+    if istr2 == 39
+        return TT.STRING
+    // NUMBER3 [48|49|50|51|52|53|54|55|56|57] [0|1|2|3|4|5|6|7|8|9]
+    if istr2 >= 48 && istr2 <= 57
+        return TT.NUMBER
+    
+    if istr2 == 9
+        return TT.SPACE
+    if istr2 == 10
+        return TT.N
+    if istr2 == 20
+        return TT.SPACE
+    if istr2 == 13
+        return TT.N
+    
+    // OP8
+    if istr2 == 0x3D return TT.OPER // =
+    if istr2 == 0x3C return TT.OPER // <
+    if istr2 == 0x3E return TT.OPER // >
+    if istr2 == 0x21 return TT.OPER // !
+    if istr2 == 0x2D return TT.OPER // -
+    if istr2 == 0x2B return TT.OPER // +
+    if istr2 == 0x2A return TT.OPER // *
+    if istr2 == 0x2F return TT.OPER // /
+    if istr2 == 0x3A return TT.OPER // :
+    if istr2 == 0x26 return TT.PREFIX // &
+    if istr2 == 0x7C return TT.OPER // |
+    
+    if istr2 == C"?" return TT.PREFIX
+    if istr2 == C"~" return TT.OPER
+    if istr2 == C"%" return TT.OPER
+    if istr2 == C"@" return TT.OPER
+    if istr2 == C"$" return TT.REGDECL
+    
+    if istr2 == C"(" return TT.LPAR
+    if istr2 == C")" return TT.RPAR
+    if istr2 == C"{" return TT.LFIG
+    if istr2 == C"}" return TT.RFIG
+    
+    if istr2 == C";" return TT.SEM
+
+    return TT.VAR
+}
+
+const Lencoding_size = 2
+const Lbit_offset = 4
+Vector @Token Lexing (string* data, HeapFiber* fiber)
+{
+    int32 len = qsr.len_string(data)
+
+    int32 f
+    int32 flag
+    int32 index
+    int32 memorystrchar
+    string* strchar = &memorystrchar
+    
+    int16* ctemp 
+    int32  ptrtemp
+
+    int32 char
+    int32 oldchar 
+
+    int32 oic
+    int32 offset
+    int32 old
+
+    int32 lenpos = 0
+    
+    HeapFiber* gline = fiber
+    
+    offset = gline.endPtr
+    old    = gline.endPtr
+    
+    Token ltoken?
+    Vector @Token tokens?
+    tokens.init()
+    
+    loop
+    {
+        if index >= len break
+        
+        oic = (index * 2) + data
+        asm
+        xor eax, eax
+        mov ecx, [oic]
+        mov ax, word [ecx]
+        mov ecx, [strchar]
+        mov word [ecx], ax
+        asm
+
+        asm
+        mov ecx, [strchar]
+        mov eax, dword [ecx]
+        mov [char], eax
+        asm
+        
+        .whilestart:
+        if flag == 0 
+        {
+            f = LexCharOnly(strchar)
+            
+            if f == TT.COMMENT // COMMENT
+                flag = TT.COMMENT, ptrtemp = offset,
+                jump whilebye
+            if f == TT.STRING  // STRING
+                flag = TT.STRING, ptrtemp = offset, 
+                jump whilebye
+            if f == TT.NUMBER  // NUMBER
+                flag = TT.NUMBER, ptrtemp = offset,
+                jump whilestart
+            if f == TT.VAR  // WORD
+                flag = TT.VAR, ptrtemp = offset,
+                jump whilestart
+            if f == TT.OPER // OPER
+            {
+                flag = TT.OPER
+                ptrtemp = offset
+                asm
+                mov esi, [strchar]
+                mov eax, [esi]
+                mov ecx, [ptrtemp]
+                mov [ecx], eax
+                asm
+                oldchar = char
+                
+                offset += Lencoding_size
+                jump whilebye
+            }
+
+            if f != TT.SPACE && f != TT.N
+            {
+                ltoken.type = f
+                string* v = offset
+                offset += Lbit_offset
+                asm
+                mov esi, [strchar]
+                mov eax, [esi]
+                mov ecx, [v]
+                mov [ecx], eax
+                asm
+                ltoken.value = v
+                ltoken.pos = lenpos
+                tokens.add(ltoken)
+            }
+            
+            if f == TT.N && char == 10
+            {
+                lenpos++
+            }
+
+            jump whilebye
+        }
+        if flag == TT.VAR // var
+        {
+            f = LexCharOnly(strchar)
+            string* i = offset
+
+            if f == TT.VAR || f == TT.NUMBER
+            {
+                asm
+                xor eax, eax
+                mov ecx, [strchar]
+                mov ax, word [ecx]
+                mov ecx, [offset]
+                mov word [ecx], ax
+                asm
+                offset += Lencoding_size
+                jump whilebye
+            } else {
+                offset += offset % 4 + 4//(offset - ptrtemp) % Lbit_offset + Lbit_offset
+                flag = 0
+
+                ltoken.type = TT.VAR
+                ltoken.value = ptrtemp
+                ltoken.pos = lenpos
+                tokens.add(ltoken)
+
+                jump whilestart
+            }
+        }
+        if flag == TT.NUMBER // number
+        {
+            f = LexCharOnly(strchar)
+            if f == TT.NUMBER
+            {
+                asm
+                xor eax, eax
+                mov ecx, [strchar]
+                mov ax, word [ecx]
+                mov ecx, [offset]
+                mov word [ecx], ax
+                asm
+                offset += Lencoding_size
+                jump whilebye
+            } else {
+                offset += offset % 4 + 4//(offset - ptrtemp) % Lbit_offset + Lbit_offset
+                flag = 0
+                
+                ltoken.type = TT.NUMBER
+                ltoken.value = ptrtemp
+                ltoken.pos = lenpos
+                tokens.add(ltoken)
+                
+                jump whilestart
+            }
+            jump whilebye
+        }
+        if flag == TT.STRING // string
+        {
+            f = LexCharOnly(strchar)
+            if f != TT.STRING
+            {
+                asm
+                xor eax, eax
+                mov ecx, [strchar]
+                mov ax, word [ecx]
+                mov ecx, [offset]
+                mov word [ecx], ax
+                asm
+                offset += Lencoding_size
+                jump whilebye
+            } else {
+                offset += offset % 4 + 4//(offset - ptrtemp) % Lbit_offset + Lbit_offset
+                flag = 0
+                
+                ltoken.type = TT.STRING
+                ltoken.value = ptrtemp
+                ltoken.pos = lenpos
+                tokens.add(ltoken)
+                
+                jump whilebye
+            }
+        }
+        if flag == TT.COMMENT // comment
+        {
+            f = LexCharOnly(strchar)
+
+            if f == TT.N && char == 13
+            {
+                offset += Lencoding_size
+                jump whilebye
+            } 
+            if f == TT.N && char == 10
+            {
+                offset += offset % 4 + 4
+                flag = 0
+                lenpos++
+
+                jump whilebye
+            }
+            if f != TT.COMMENT
+            {
+                offset += Lencoding_size
+                jump whilebye
+            } else {
+                offset += offset % 4 + 4
+                flag = 0
+                
+                jump whilebye
+            }
+        }
+        if flag == TT.OPER // oper
+        {
+            f = LexCharOnly(strchar)
+
+            if char == C"/" && oldchar == C"/"
+            {
+                ptrtemp = offset
+                flag = TT.COMMENT
+
+                jump whilebye
+            }
+            if f == TT.OPER
+            {
+                asm
+                xor eax, eax
+                mov ecx, [strchar]
+                mov ax, word [ecx]
+                mov ecx, [offset]
+                mov word [ecx], ax
+                asm
+                offset += Lencoding_size
+                flag = 0
+                
+                ltoken.type = TT.OPER
+                ltoken.value = ptrtemp
+                ltoken.pos = lenpos
+                tokens.add(ltoken)
+                
+                offset += offset % 4 + 4//(offset - ptrtemp) % Lbit_offset + Lbit_offset
+                jump whilebye
+            } else {
+                offset += offset % 4 + 4//(offset - ptrtemp) % Lbit_offset + Lbit_offset
+                flag = 0
+                
+                ltoken.type = TT.OPER
+                ltoken.value = ptrtemp
+                ltoken.pos = lenpos
+                tokens.add(ltoken)
+                
+                jump whilestart
+            }
+        }
+        
+        .whilebye:
+        index++
+        oldchar = char
+    }
+    
+    return tokens
+}
+
+int32 PostLexerTages[14]
+
+void PostLexing (Vector @Token tokens)
+{
+    PostLexerTages[4] = &!PostLexing.postlexerlen4
+    PostLexerTages[5] = &!PostLexing.postlexerlen5
+    PostLexerTages[11] = &!PostLexing.postlexerlen11
+    PostLexerTages[7] = &!PostLexing.postlexerlen7
+    PostLexerTages[14] = &!PostLexing.postlexerlen14
+    PostLexerTages[3] = &!PostLexing.postlexerlen3
+    PostLexerTages[6] = &!PostLexing.postlexerlen6
+    PostLexerTages[8] = &!PostLexing.postlexerlen8
+    PostLexerTages[9] = &!PostLexing.postlexerlen9
+    PostLexerTages[2] = &!PostLexing.postlexerlen2
+
+    Token* token
+    Token* oldtoken
+    Token* temptoken
+    tokens.setIter()
+    //tokens.for_each(lambda -> (Token* token) => {
+    loop {
+        oldtoken = token
+        start:
+        token = tokens.next()
+
+        if token == 0 break
+        if token.id == 0 jump start
+
+        TT type = token.type
+        string* str  = token.value
+
+        int32 len = qsr.len_string(str)
+        int32 istr
+        asm
+        xor eax, eax
+        mov ecx, [str]
+        mov ax, word [ecx]
+        mov [istr], eax
+        asm
+
+        
+
+        if oldtoken != 0
+        {
+            if istr != C"-" jump end
+            if oldtoken.type == TT.EXTERN && istr == C"-"
+            {
+                temptoken = tokens.next()
+                if temptoken == 0 print ("\n[Lexer] end tokens : error")
+                if temptoken.id == 0 print ("\n[Lexer] end tokens : error")
+                if strif(temptoken.value, "func") == 1
+                    mcopy("extern-func", oldtoken.value, 12*2), token.type = TT.EXTERNFUNC, tokens.remove(token.id), tokens.remove(temptoken.id), token = temptoken, continue
+                if strif(temptoken.value, "library") == 1
+                    mcopy("extern-library", oldtoken.value, 15*2), token.type = TT.EXTERNLIBRARY, tokens.remove(token.id), tokens.remove(temptoken.id), token = temptoken, continue
+            }
+            if oldtoken.type == TT.ELSE && istr == C"-"
+            {
+                temptoken = tokens.next()
+                if temptoken == 0 print ("\n[Lexer] end tokens : error")
+                if temptoken.id == 0 print ("\n[Lexer] end tokens : error")
+                if strif(temptoken.value, "if") == 1
+                    mcopy("else-if", oldtoken.value, 8*2), token.type = TT.ELSEIF, tokens.remove(token.id), tokens.remove(temptoken.id), token = temptoken, continue
+            }
+            if oldtoken.type == TT.ASM && istr == C"-"
+            {
+                temptoken = tokens.next()
+                if temptoken == 0 print ("\n[Lexer] end tokens : error")
+                if temptoken.id == 0 print ("\n[Lexer] end tokens : error")
+                if strif(temptoken.value, "inline") == 1
+                    mcopy("asm-inline", oldtoken.value, 11*2), token.type = TT.ASMINLINE, tokens.remove(token.id), tokens.remove(temptoken.id), token = temptoken, continue
+            }
+        }
+        .end:
+
+        if type != TT.VAR continue
+       
+        
+        if true//type == TT.VAR
+        {
+            if len == 1 continue
+            if len >= 15 continue
+
+            int32 tage = PostLexerTages[len]
+            if tage == 0 continue
+            asm
+            jmp [tage]
+            asm
+
+            .postlexerlen4:
+            if istr == C"e" && strif(str, "elif")     == 1//ELIF
+                token.type = TT.ELSEIF
+            if istr == C"e" && strif(str, "else")     == 1//CODE
+                token.type = TT.ELSE
+            if istr == C"f" && strif(str, "from")     == 1         
+                token.type = TT.FROM
+            if istr == C"j" && strif(str, "jump")     == 1            
+                token.type = TT.JMP
+            if istr == C"l" && strif(str, "loop")     == 1            
+                token.type = TT.LOOP
+            if istr == C"i" && strif(str, "iter")     == 1            
+                token.type = TT.ITER
+            if istr == C"r" && strif(str, "rept")     == 1            
+                token.type = TT.REPT
+            if istr == C"e" && strif(str, "enum")     == 1 
+                token.type = TT.ENUM
+            if istr == C"t" && strif(str, "true")     == 1 
+                token.type = TT.BOOL
+            continue
+            .postlexerlen5:
+            if istr == C"d" && strif(str, "defif")     == 1
+                token.type = TT.DEFIF
+            if istr == C"n" && strif(str, "namespace") == 1     
+                token.type = TT.NAMESPACE
+            if istr == C"e" && strif(str, "extern")    == 1         
+                token.type = TT.EXTERN
+            if istr == C"u" && strif(str, "using")     == 1
+                token.type = TT.USING
+            if istr == C"b" && strif(str, "break")     == 1            
+                token.type = TT.BREAK
+            if istr == C"c" && strif(str, "class")     == 1 
+                token.type = TT.CLASS
+            if istr == C"w" && strif(str, "while")     == 1            
+                token.type = TT.WHILE
+            if istr == C"c" && strif(str, "const")     == 1 
+                token.type = TT.CONST
+            if istr == C"f" && strif(str, "false")     == 1 
+                token.type = TT.BOOL
+            continue
+            .postlexerlen11:
+            if istr == C"e" && strif(str, "end-include")     == 1
+                token.type = TT.ENDINCLUDE
+            if istr == C"a" && strif(str, "asm-include")     == 1
+                token.type = TT.ASMINCLUDE
+            if istr == C"e" && strif(str, "extern-func")     == 1    
+                token.type = TT.EXTERNFUNC
+            continue
+            .postlexerlen7:
+            if istr == C"i" && strif(str, "include") == 1//CODE
+                token.type = TT.INCLUDE
+            if istr == C"v" && strif(str, "virtual") == 1 
+                token.type = TT.VIRTUAL
+            if istr == C"t" && strif(str, "typedef") == 1 
+                token.type = TT.TYPEDEF
+            if istr == C"s" && strif(str, "section") == 1 
+                token.type = TT.SECTION
+            if istr == C"p" && strif(str, "private") == 1 
+                token.type = TT.MODIFIER
+            if istr == C"e" && strif(str, "else-if") == 1//ELSEIF
+                token.type = TT.ELSEIF
+            continue
+            .postlexerlen14:
+            if istr == C"e" && strif(str, "extern-library")     == 1 
+                token.type = TT.EXTERNLIBRARY
+            continue
+            .postlexerlen3:
+            if istr == C"a" && strif(str, "asm")     == 1            
+                token.type = TT.ASM
+            if istr == C"f" && strif(str, "for")     == 1            
+                token.type = TT.FOR
+            if istr == C"l" && strif(str, "let")     == 1//CODE
+                token.type = TT.VARDECL
+            continue
+            .postlexerlen6:
+            if istr == C"r" && strif(str, "return") == 1            
+                token.type = TT.RETURN
+            if istr == C"l" && strif(str, "lambda") == 1            
+                token.type = TT.LAMBDA
+            if istr == C"s" && strif(str, "struct") == 1            
+                token.type = TT.STRUCT
+            if istr == C"d" && strif(str, "define") == 1 
+                token.type = TT.DEFINE
+            if istr == C"t" && strif(str, "typeif") == 1 
+                token.type = TT.TYPEIF
+            if istr == C"n" && strif(str, "native") == 1 
+                token.type = TT.NATIVE
+            if istr == C"i" && strif(str, "inline") == 1 
+                token.type = TT.INLINE
+            if istr == C"s" && strif(str, "sizeof") == 1 
+                token.type = TT.SIZEOF
+            if istr == C"t" && strif(str, "typeof") == 1 
+                token.type = TT.TYPEOF
+            if istr == C"e" && strif(str, "enumof") == 1 
+                token.type = TT.ENUMOF
+            if istr == C"p" && strif(str, "public") == 1 
+                token.type = TT.MODIFIER
+            if istr == C"e" && strif(str, "extern") == 1 
+                token.type = TT.EXTERN
+            continue
+            .postlexerlen8:
+            if istr == C"c" && strif(str, "continue")     == 1            
+                token.type = TT.CONTINUE
+            if istr == C"o" && strif(str, "override") == 1 
+                token.type = TT.OVERRIDE
+            if istr == C"o" && strif(str, "operator") == 1 
+                token.type = TT.OPERATOR
+            continue
+            .postlexerlen10:
+            if istr == C"e" && strif(str, "enumerator")     == 1            
+                token.type = TT.ENUMERATOR
+            continue
+            .postlexerlen9:
+            if istr == C"a" && strif(str, "asminline") == 1 
+                token.type = TT.ASMINLINE
+            if istr == C"p" && strif(str, "protected") == 1 
+                token.type = TT.MODIFIER
+            continue
+            .postlexerlen2:
+            if istr == C"i" && strif(str, "in") == 1 
+                token.type = TT.IN
+            if istr == C"i" && strif(str, "if") == 1//CODE
+                token.type = TT.IF
+            continue
+        }
+    }//)
+}

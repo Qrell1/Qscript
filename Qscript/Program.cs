@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -154,7 +155,10 @@ namespace Qscript
             string filename;
             string[] codes;
             string pathCompile;
-            
+
+            Stopwatch stopwatch = new Stopwatch();
+            stopwatch.Start();
+
 
             TypeApp typeApp = TypeApp.program;
             ModeApp modeApp = ModeApp.release;
@@ -244,11 +248,36 @@ namespace Qscript
                 DataBase.typesarg["long"] = "QWORD";
                 DataBase.aligns["long"] = 8;
                 DataBase.typesregs["long"] = "rax";
-
+                DataBase.MainBitDepth = 64;
+                DataBase.LongPtrSize = 8;
                 DataBase.types["half"] = "dd";
                 DataBase.typesarg["half"] = "DWORD";
                 DataBase.aligns["half"] = 4;
                 DataBase.typesregs["half"] = "eax";
+                DataBase.StackPtrReg = "rsp";
+                DataBase.OnStackPtrReg = "rbp";
+                DataBase.LongAX = "rax";
+                DataBase.LongBX = "rbx";
+                DataBase.LongDX = "rdx";
+                DataBase.LongCX = "rcx";
+                DataBase.LongDI = "rdi";
+                DataBase.LongSI = "rsi";
+                DataBase.INDICATORalign = 8;
+                DataBase.INDICATORtype = "dq";
+                DataBase.INDICATORtypearg = "QWORD";
+                DataBase.INDICATORtypearglow = "qword";
+                DataBase.INDICATORtypereg = "rax";
+                DataBase.RegsTop = 0;
+            }
+            else 
+            {
+                DataBase.types["long"] = "dd";
+                DataBase.typesarg["long"] = "DWORD";
+                DataBase.aligns["long"] = 4;
+                DataBase.typesregs["long"] = "eax";
+                DataBase.MainBitDepth = 32;
+                DataBase.LongPtrSize = 4;
+                DataBase.RegsTop = 1;
             }
 
             string code = commentLexer.lexCodes(codes, filename);
@@ -329,6 +358,9 @@ namespace Qscript
             catch (Exception e) { Console.WriteLine($"При Компиляции что-то пошло не так...(\n{e.Message}\n{e.StackTrace}"); Console.ReadKey(); return; }
             string data = compiler.ConcatData(typeApp, modeApp, archApp, formatApp, orgApp, useApp, ast.externFuncs.Count);
             compiler.WriteCode(data, filename, pathCompile, "qsr");
+
+            stopwatch.Stop();
+            Console.WriteLine($"\nCompileTime: {stopwatch.ElapsedMilliseconds} ms {stopwatch.ElapsedMilliseconds/1000f} s");
 
             Console.WriteLine("End...");
             //Console.ReadKey();

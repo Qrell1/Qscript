@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
 namespace Qscript.Lex
@@ -157,6 +158,7 @@ namespace Qscript.Lex
                         case "operator": flag = TT.OPERATOR; break;
                         case "sizeof":   flag = TT.SIZEOF;   break;
                         case "typeof":   flag = TT.TYPEOF;   break;
+                        case "enumof":   flag = TT.ENUMOF;   break;
                         case "in":       flag = TT.IN;       break;
                         case "public":   flag = TT.MODIFIER; break;
                         case "private":  flag = TT.MODIFIER; break;
@@ -179,6 +181,11 @@ namespace Qscript.Lex
                     }
                     else
                     {
+                        if (flag == TT.CSTRING)
+                        {
+                            flag = TT.NUMBER;
+                            value = Convert.ToString(Convert.ToInt32(value[0]));
+                        }
                         token = new Token(flag, value, indexString + offset);
                         tokenList.Add(token);
                     }
@@ -294,6 +301,19 @@ namespace Qscript.Lex
                     value = string.Empty;
                     goto end;
                 }
+                if (flag == TT.CSTRING)
+                {
+                    if (cr != '"' && cr != '\'')
+                    {
+                        value += cr;
+                        goto end;
+                    }
+                    token = new Token(TT.NUMBER, Convert.ToInt32(value[0]).ToString(), indexString + offset);
+                    tokenList.Add(token);
+                    flag = TT.NULL;
+                    value = string.Empty;
+                    goto end;
+                }
 
                 if (ff && (str == "<<" || str == ">>"))
                 {
@@ -313,7 +333,7 @@ namespace Qscript.Lex
                     || str == ">=" || str == "&&" || str == "||"
                     || str == "+=" || str == "-=" || str == "*="
                     || str == "/=" || str == "%=" //|| str == "&="
-                    || str == "|="))
+                    || str == "|=" || str == "->" || str == "=>"))
                 {
                     token = new Token(TT.OPER, str, stringIndex + offset);
                     tokenList.Add(token);
@@ -321,7 +341,14 @@ namespace Qscript.Lex
                     goto end;
                 }
 
-                if (ff && str == "A\"" && flag == TT.NULL) // ASTRING
+                if (ff && str == "C\"" && flag == TT.NULL)
+                {
+                    flag = TT.CSTRING;
+                    pos++;
+                    value = string.Empty;
+                    goto end;
+                }
+                else if (ff && str == "A\"" && flag == TT.NULL) // ASTRING
                 {
                     flag = TT.ASTRING;
                     pos++;

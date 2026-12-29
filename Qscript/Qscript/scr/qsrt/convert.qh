@@ -1,0 +1,147 @@
+int32 ConvertToInt32 (T data) @T
+{
+	asm
+	mov eax, dword [data]
+    ret
+	asm
+}
+
+int16 ConvertToInt16 (T data) @T
+{
+	asm
+	xor eax, eax
+	mov ax, word [data]
+    ret
+	asm
+}
+
+int8 ConvertToInt8 (T data) @T
+{
+	asm
+	xor eax, eax
+	mov al, byte [data]
+    ret
+	asm
+}
+
+int32 ReadInt32 (int32 offset)
+{
+    asm
+    mov eax, [offset]
+    mov eax, [eax]
+    mov [offset], eax
+    asm
+    return offset
+}
+
+
+defif BASESTRING == BSTRINGW
+int32 ConvertStringToInt (string* str)
+{
+    int32 temp
+    int32 resualt
+    int32 len =  qsr.len_string(str)
+    enumerator int32 i, len
+    {
+        resualt *= 10
+        asm
+        mov eax, [i]
+        shl eax, 1
+        add eax, [str]
+        movzx eax, word [eax]
+        mov [temp], eax
+        asm
+        resualt += temp - 48
+    }
+    return resualt
+}
+
+defif BASESTRING == BSTRINGA
+int32 ConvertStringToInt (string* str)
+{
+    int32 temp
+    int32 resualt
+    int32 len =  qsr.len_string(str)
+    enumerator int32 i, len
+    {
+        resualt *= 10
+        asm
+        mov eax, [i]
+        add eax, [str]
+        movzx eax, byte [eax]
+        mov [temp], eax
+        asm
+        resualt += temp - 48
+    }
+    return resualt
+}
+
+string* Int8ToString (int8* bytes, int32 len)
+{
+    byte* resualt = malloc(len * 2 + 2)
+    enumerator int32 i, len
+    {
+        resualt[i * 2] = bytes[i]
+    }
+    return resualt
+}
+
+int32 StringToInt8 (string* bytes, int32 len)
+{
+    int32 resualt = malloc(len + 1)
+    enumerator int32 i, len
+    {
+        asm
+        mov eax, [i]
+        mov ebx, eax
+        shl ebx, 1
+        add ebx, [bytes]
+        add eax, [resualt]
+        mov dl, byte [ebx]
+        mov byte [eax], dl
+        asm
+    }
+    return resualt
+}
+
+int32 castint32p(float a)
+{
+    int32 resualt
+    asm
+    mov eax, [a]
+    mov [resualt], eax
+    asm
+    return resualt
+}
+float castfloatp(int32 a)
+{
+    float resualt
+    asm
+    mov eax, [a]
+    mov [resualt], eax
+    asm
+    return resualt
+}
+
+int32 castint32(float a)
+{
+    int32 resualt
+    asm
+    movss xmm0, [a]
+    cvttss2si eax, xmm0
+    mov [resualt], eax
+    asm
+    return resualt
+}
+
+float castfloat(long a)
+{
+    float resualt
+    asm
+    movd xmm0, [a]
+    cvtdq2ps xmm1, xmm0
+    movd [resualt], xmm1
+    asm
+    return resualt
+}
+

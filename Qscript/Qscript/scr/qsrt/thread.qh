@@ -1,0 +1,197 @@
+defif TPLATFORM == PWIN
+{
+extern-func HANDLE CreateThread(
+    LPSECURITY_ATTRIBUTES   lpThreadAttributes, // NULL
+    SIZE_T                  dwStackSize,        // 0
+    LPTHREAD_START_ROUTINE  lpStartAddress,     
+    LPVOID                  lpParameter,
+    DWORD                   dwCreationFlags,    // 0 
+    LPDWORD                 lpThreadId          // NULL
+) from kernel
+
+extern-func DWORD WaitForMultipleObjects(
+    DWORD        nCount,
+    HANDLE*      lpHandles,
+    BOOL         bWaitAll,
+    DWORD        dwMilliseconds
+) from kernel
+}
+
+long ThreadHeapAlloc(int32 size)
+{
+    long heap = GetProcessHeap()
+    long ptr = HeapAlloc(heap, HEAP_ZERO_MEMORY, size) 
+    
+    return ptr
+}
+
+Thread* ThreadCreate(int32 corosmax)
+{
+    Thread* thread = malloc (typeof.Thread)
+    int32 ptr = ThreadHeapAlloc((96*1024+typeof.long) + (typeof.Coro * corosmax))
+    int32 stack = ptr + 32*1024
+    int32 heap = ptr + 32*1024 + typeof.long
+    thread.EspPtr = stack
+    thread.Coros = ptr + (96*1024+4)
+    thread.CorosMax = corosmax
+    thread.HeapPtr = ptr
+    thread.SmallHeapPtr = heap
+    
+    CreateThread(0, 0, &()ThreadProc, thread, 0, 0)
+    
+    CoroSpawn = &()CoroSpawnHandle // чтоб по аргументом не ругался
+    
+    return thread
+}
+
+DWORD ThreadProc (LP param)
+{
+    Thread* root = param
+    
+    asm
+    mov esp, [root.EspPtr]
+    asm
+    
+    ptr* heapptr = root.SmallHeapPtr
+    
+    int32 i = 0
+    Coro* next = root.Coros
+    loop 
+    {
+        if next.CallAddress == 0 jump nextloop
+        mset(heapptr, 64 * 1024, 0)
+        
+        int32 stack = heapptr + 64 * 1024
+        int32 saveesp
+        asm
+        mov [saveesp], esp
+        mov esp, [stack]
+        asm
+        int32 j = next.ArgsCount - 1 
+        if next.ArgsCount != 0 loop
+        {
+            long arg = next.Args[j]
+            asm
+            mov eax, [arg]
+            push eax
+            asm         
+            j--
+            if j < 0 break
+        }
+        function calladdress = next.CallAddress
+        calladdress()
+        asm
+        mov esp, [saveesp]
+        asm
+        
+        if next.IsLoop == 0 mset (next, typeof.Coro, 0)
+        .nextloop:
+        next += typeof.Coro
+        i++
+        if i == root.CorosMax i = 0, next = root.Coros
+    }
+}
+
+void ThreadWait (Thread* thread)
+{
+    .wait:
+    Coro* next = thread.Coros
+    int32 flag = 0
+    loop ..thread.CorosMax
+    {
+        if next.CallAddress != 0 && next.IsLoop == 0 flag += 1
+        next += typeof.Coro
+    }
+    if flag != 0 jump wait
+}
+
+function CoroSpawn
+
+int32 CoroSpawnHandle(Thread* thread, function* funcAddress, int32 isloop, int32 args, long* argsptr)
+{
+    Coro* next = thread.Coros
+    int32 flag = 0
+    loop ..thread.CorosMax
+    {
+        if next.CallAddress == 0 flag = 1, break
+        next += typeof.Coro
+    }
+    
+    if flag == 0 return 1
+   
+    
+    int32 i = 0
+    int32 nextarg = &argsptr
+    int32 arg = 0
+    if args != 0 loop ..args
+    {
+        asm
+        mov eax, [nextarg]
+        mov eax, [eax]
+        mov [arg], eax
+        asm
+        next.Args[i] = arg
+        nextarg += 4
+        i++
+    }
+    
+    next.CallAddress = funcAddress
+    next.ArgsCount = args
+    next.IsLoop = isloop
+    
+    return 0
+}
+
+int32 SpawnCoro(Thread* thread, function* funcAddress)
+{
+    Coro* next = thread.Coros
+    int32 flag = 0
+    loop ..thread.CorosMax
+    {
+        if next.CallAddress == 0 flag = 1, break
+        next += typeof.Coro
+    }
+    
+    if flag == 0 return 1
+    
+    next.CallAddress = funcAddress
+    
+    return 0
+}
+
+int32 SpawnCoroLoop(Thread* thread, function* funcAddress)
+{
+    Coro* next = thread.Coros
+    int32 flag = 0
+    loop ..thread.CorosMax
+    {
+        if next.CallAddress == 0 flag = 1, break
+        next += typeof.Coro
+    }
+    
+    if flag == 0 return 1
+    
+    next.CallAddress = funcAddress
+    next.IsLoop = 1
+    
+    return 0
+}
+
+struct Thread
+{
+    long HeapPtr
+    long SmallHeapPtr
+    long EspPtr
+    long ConsoleHandle
+    int32 Id
+    int32 Coros
+    int32 CorosMax
+}
+
+struct Coro
+{
+    long CallAddress
+    int32 IsLoop
+    int32 ArgsCount
+    long  Args[8]
+}

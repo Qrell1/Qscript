@@ -29,6 +29,18 @@ namespace Qscript
 
         public static void analis(CommonNode root, int z_buffer)
         {
+            if (root.type == NT.ROOT) foreach (var child in root.childs)
+                {
+                    if (child.type == NT.ALLOCMEMSTATICOBJECT || child.type == NT.ALLOCAGREGATE)
+                    {
+                        analis(child, z_buffer);
+                    }
+                    if ((child.type == NT.VAR && child.childs.Count == 1 && (
+                        child.childs[0].type == NT.TYPE
+                        || child.childs[0].type == NT.INDICATOR
+                        || child.childs[0].type == NT.PTR)))
+                        analis(child, z_buffer);
+                }
             switch (root.type)
             {
                 case NT.BINOPER:
@@ -70,7 +82,14 @@ namespace Qscript
                     if (root.type == NT.STRUCT || root.type == NT.JMP) break;
                     for (int i = 0; i < root.childs.Count; i++)
                     {
-                        analis(root.childs[i], z_buffer + 1);
+                        if (root.type != NT.ROOT && !(
+                            root.childs[i].type == NT.ALLOCAGREGATE ||
+                            root.childs[i].type == NT.ALLOCMEMSTATICOBJECT || 
+                            (root.childs[i].type == NT.VAR && root.childs[i].childs.Count == 1 && (
+                        root.childs[i].childs[0].type == NT.TYPE
+                            || root.childs[i].childs[0].type == NT.INDICATOR
+                            || root.childs[i].childs[0].type == NT.PTR))))
+                            analis(root.childs[i], z_buffer + 1);
                     }
                     break;
             }
@@ -151,6 +170,15 @@ namespace Qscript
         {
             if (root.childs.Count > 0 && root.childs[0].type != NT.OFFSET)
             {
+                /*if (varSpace.VarsSpaces.Count == 0)
+                {
+                    if (varSpace.VarsData.ContainsKey(root.token.value))
+                        Syntax.SyntaxError($"Нельзя объявлять две переменных с одним именем! {root.childs[0].type}", root);
+                    CommonNode type2 = root.childs[0];
+                    varSpace.AddVar(root.token.value, type2);
+                    return;
+                }*/
+                //else 
                 if (varSpace.PeekContainsKey(root.token.value))
                     Syntax.SyntaxError($"Нельзя объявлять две переменных с одним именем! {root.childs[0].type}", root);
                 CommonNode type = root.childs[0];
@@ -162,8 +190,12 @@ namespace Qscript
                 {
                     string[] strs = root.token.value.Split('.');
                     if (strs[0] == "qsr") return;
-                    if (!varSpace.ContainsKey(strs[0])) Syntax.SyntaxError($"В текущей области видимости не существует Переменной: ", root);
-                    
+                    foreach (var child in varSpace.VarsData)
+                    {
+                        Console.WriteLine(child.Key);
+                    }
+                    if (!varSpace.AllContainsKey(strs[0])) Syntax.SyntaxError($"В текущей области видимости не существует Переменной: ", root);
+
                     CommonNode type = varSpace.GetType(strs[0]);
 
                     for (int i = 1; i < strs.Length; i++)
@@ -177,7 +209,13 @@ namespace Qscript
                     }
                 }
                 else if (!varSpace.ContainsKey(root.token.value))
+                {
+                    foreach (var child in varSpace.VarsData)
+                    {
+                        Console.WriteLine(child.Key);
+                    }
                     Syntax.SyntaxError($"В текущей области видимости не существует Переменной: ", root);
+                }
             }
         }
         private static void analisCall(CommonNode root, int z_buffer)

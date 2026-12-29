@@ -6,6 +6,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 
@@ -57,16 +58,16 @@ namespace Qscript
             //{ "r", "(eax|edx|ebx|ecx|esi|edi|esp|ebp)"},
             { "t", " "},
             { "ri", @".reg[0-9]*[!?a-zA-Z]*"},
-            { "r", @"\b(rax|rdx|rbx|rcx|rsi|rdi|rsp|rbp|eax|edx|ebx|ecx|esi|edi|esp|ebp|al|bl|dl|cl|ah|bh|dh|ch|dx|ax|bx|cx|si|di|sp|bp)\b"},
+            { "r", @"\b(rax|rdx|rbx|rcx|rsi|rdi|rsp|rbp|eax|edx|ebx|ecx|esi|edi|esp|ebp|sil|dil|spl|bpl|r10d|r10w|r10b|r11d|r11w|r11b|r12d|r12w|r12b|r13d|r13w|r13b|r14d|r14w|r14b|r15d|r15w|r15b|r8d|r8w|r8b|r9d|r9w|r9b|r10|r11|r12|r13|r14|r15|al|bl|dl|cl|ah|bh|dh|ch|dx|ax|bx|cx|si|di|sp|bp|r8|r9|r10|r11|r12|r13|r14|r15)\b"},
             //{ "c", @"\b[A-Z_A-Z_]+[0-9]*\b"},
-            { "i", "\\.?[a-z\\\\.A-Z_][a-z\\\\.A-Z\\\\.0-9_]*\\:" },
+            { "i", "\\.?[a-zA-Z_][a-zA-Z0-9_]*\\:"},//"\\.[a-z\\.A-Z_][a-z\\.A-Z\\.0-9_]*\\:" },
             //{ "m", "\\[[^\\[\\]]+\\]" },
             //{ "m", "\\[[a-zA-Z0-9\\+\\-]+\\]" },
             { "m", "\\[[^\\[\\]]+\\]" },
             //{ "m", @"\b\[^\[\]+\]\b" },
             //{ "m", @"\[^\[\]+\]" },
             { "v", @"\b[\\.a-z\\.A-Z_][\\.a-z\\.A-Z\\.0-9_]*\b" },
-            { "c", @"(\b[A-Z_A-Z_]+[0-9]*\b|\$)"},
+            //{ "c", @"(\b[A-Z_A-Z_]+[0-9]*\b|\$)"},
             //{ "c", @"\b[A-Z_A-Z_]+[0-9]*\b"},
             { "n", "-?[0-9]+" },
             { "o", "(/|\\*|\\-|\\+)"},
@@ -79,7 +80,7 @@ namespace Qscript
         };
         public static readonly string[] registers =
         {
-                "rax",
+                /*"rax",
                 "rdx",
                 "rbx",
                 "rcx",
@@ -102,7 +103,8 @@ namespace Qscript
                 "si",
                 "di",
                 "sp",
-                "bp",
+                "bp",*/
+                "rax", "eax", "ax", "al", "ah", "rbx", "ebx", "bx", "bl", "bh", "rcx", "ecx", "cx", "cl", "ch", "rdx", "edx", "dx", "dl", "dh", "rsi", "esi", "si", "sil", "rdi", "edi", "di","dil", "rbp", "ebp", "bp", "bpl", "rsp", "esp", "sp", "spl", "r8", "r8d", "r8w", "r8b", "r9", "r9d", "r9w", "r9b", "r10", "r10d", "r10w", "r10b", "r11", "r11d", "r11w", "r11b", "r12", "r12d", "r12w", "r12b", "r13", "r13d", "r13w", "r13b", "r14", "r14d", "r14w", "r14b", "r15", "r15d", "r15w", "r15b"
         };
 
         public static ProgramNode ProgramAst;
@@ -130,54 +132,99 @@ namespace Qscript
             objProgramResualt.data = new StringData();
             for (int i = 0; i < _objProgram.data.Length; i++)
             {
-                string[] strs = _objProgram.data.Data[i].Split(' ');
-                if (!varGlobal.ContainsKey(strs[0])) varGlobal.Add(strs[0], strs[1]);
-                if (strs[1].First() == '*') strs[1] = "dd";
-                string str = string.Empty;
-                foreach (string s in strs) str += s + " ";
-                objProgramResualt.data.Append(str);
+                try
+                {
+                    string[] strs = _objProgram.data.Data[i].Split(' ');
+                    if (strs.Length == 1 && strs[0].Trim().Last() == ':')
+                    {
+                        if (!varGlobal.ContainsKey(strs[0].Remove(strs[0].Length-1, 1))) varGlobal.Add(strs[0].Remove(strs[0].Length - 1, 1), "dd");
+                    }
+                    if (!varGlobal.ContainsKey(strs[0])) varGlobal.Add(strs[0], strs[1]);
+                    if (strs[1].First() == '*') strs[1] = "dd";
+                    string str = string.Empty;
+                    foreach (string s in strs) str += s + " ";
+                    objProgramResualt.data.Append(str);
+                } catch { objProgramResualt.data.Append(_objProgram.data.Data[i]); }
             }
 
-            StringData procData = new StringData();
-            List<inst> procList = LexInstructs(_objProgram.procData);
-            //Dictionary<string, string> functionRegisterData = CheakRegisterFunctions(LexInstructs(RegisterMachine(procList, true)));
-            procList = LexInstructs(RegisterMachine(procList, true));
-            //line = procList.Count;
-            while (true)
+            int oldline = 0;
+            int passes = 0;
+            
+
+            Task t1 = Task.Run(() => ProcDataCode());
+            Task t2 = Task.Run(() => CodeDataCode());
+            Task t3 = Task.Run(() => MacroDataCode());
+
+            Task.WaitAll(t1, t2, t3);
+
+            async Task ProcDataCode ()
             {
-                objProgramResualt.procData = Translation(procList, varGlobal);
-                procList.Clear();
-                procList = LexInstructs(objProgramResualt.procData);
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine("ProcData...");
+                Console.ResetColor();
+
+                StringData procData = new StringData();
+                List<inst> procList = LexInstructs(_objProgram.procData);
+                procList = LexInstructs(RegisterMachine(procList, true));
+                //objProgramResualt.procData = Translation(procList, varGlobal);
+                //procList.Clear();
+                //procList = LexInstructs(objProgramResualt.procData);
                 objProgramResualt.procData = new StringData();
                 objProgramResualt.procData = IndicatorsCorrection(procList, varGlobal);
-                //objProgramResualt.procData = Translation(procList, varGlobal);
-                if (line <= objProgramResualt.procData.Data.Count) break;
+                objProgramResualt.procData = TranslationS(LexInstructs(objProgramResualt.procData), varGlobal);
                 line = objProgramResualt.procData.Data.Count;
+                oldline = line;
+                passes = 0;
+                do
+                {
+                    oldline = line;
+                    Console.WriteLine($"Start Translation ..{passes} '{line}");
+                    objProgramResualt.procData = Translation(LexInstructs(objProgramResualt.procData), varGlobal);
+                    line = objProgramResualt.procData.Data.Count;
+                    passes++; // qsr out -arch=x86_64
+                } while (false);//(line != oldline);
+                                //objProgramResualt.procData = TranslationS(LexInstructs(objProgramResualt.procData), varGlobal);
             }
-            objProgramResualt.procData = TranslationS(LexInstructs(objProgramResualt.procData), varGlobal);
 
-            StringData codeData = new StringData();
-            List<inst> codeList = LexInstructs(_objProgram.codeData);
-            codeList = LexInstructs(RegisterMachine(codeList, false));
-            objProgramResualt.codeData = Translation(codeList, varGlobal);
-            //line = objProgramResualt.codeData.Data.Count;
-            while (true)
+            async Task CodeDataCode()
             {
-                codeList = LexInstructs(objProgramResualt.codeData);
-                objProgramResualt.codeData = Translation(codeList, varGlobal);
-                codeList.Clear();
-                codeList = LexInstructs(objProgramResualt.codeData);
+                StringData codeData = new StringData();
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine("CodeData...");
+                Console.ResetColor();
+                List<inst> codeList = LexInstructs(_objProgram.codeData);
+                codeList = LexInstructs(RegisterMachine(codeList, false));
+                //objProgramResualt.codeData = Translation(codeList, varGlobal);
+                //codeList = LexInstructs(objProgramResualt.codeData);
+                //objProgramResualt.codeData = Translation(codeList, varGlobal);
+                //codeList.Clear();
+                //codeList = LexInstructs(objProgramResualt.codeData);
                 objProgramResualt.codeData = IndicatorsCorrection(codeList, varGlobal);
-                if (line <= objProgramResualt.codeData.Data.Count) break;
+                objProgramResualt.codeData = TranslationS(LexInstructs(objProgramResualt.codeData), varGlobal);
                 line = objProgramResualt.codeData.Data.Count;
+                oldline = line;
+                passes = 0;
+                do
+                {
+                    oldline = line;
+                    Console.WriteLine($"Start Translation ..{passes} '{line}");
+                    //objProgramResualt.codeData = Translation(LexInstructs(objProgramResualt.codeData), varGlobal);
+                    line = objProgramResualt.codeData.Data.Count;
+                    passes++;
+                } while (false);//(oldline != line);
+                //objProgramResualt.codeData = TranslationS(LexInstructs(objProgramResualt.codeData), varGlobal);
             }
-            objProgramResualt.codeData = TranslationS(LexInstructs(objProgramResualt.codeData), varGlobal);
 
-            List<inst> macroList = LexInstructs(RegisterMachine(LexInstructs(_objProgram.macroData), true));
-            objProgramResualt.macroData = IndicatorsCorrection(macroList, varGlobal);
-            objProgramResualt.macroData = TranslationS(LexInstructs(objProgramResualt.macroData), varGlobal);
-            //objProgramResualt.codeData = _objProgram.codeData;
-
+            async Task MacroDataCode()
+            {
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine("MacroData...");
+                Console.ResetColor();
+                List<inst> macroList = LexInstructs(RegisterMachine(LexInstructs(_objProgram.macroData), true));
+                objProgramResualt.macroData = IndicatorsCorrection(macroList, varGlobal);
+                objProgramResualt.macroData = TranslationS(LexInstructs(objProgramResualt.macroData), varGlobal);
+                //objProgramResualt.codeData = _objProgram.codeData;
+            }
 
             return objProgramResualt;
         }
@@ -285,8 +332,21 @@ namespace Qscript
             Dictionary<string, int> timelineRegisters = new Dictionary<string, int>();
             List<string> tasks = new List<string>();
             // ну ладно esi будет спец регистром пока что только для корректировки указателей
+
             string[] asmRegisters = { "ecx", "edx", "ebx", "edi", };
-            if (line) asmRegisters = new string[] { "ebx", "ecx", "edx", "edi" };
+
+            if (DataBase.MainBitDepth == 32)
+            {
+                asmRegisters = new string[] { "ecx", "edx", "ebx", "edi", };
+                if (line) asmRegisters = new string[] { "ebx", "ecx", "edx", "edi" };
+            } else if (DataBase.MainBitDepth == 64)
+            {
+                asmRegisters = new string[] { "rcx", "rdx", "rbx", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"};
+                if (line) asmRegisters = new string[] { "rbx", "rcx", "rdx", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"};
+            }
+
+            //string[] asmRegisters = { "ecx", "edx", "ebx", "edi", };
+            //if (line) asmRegisters = new string[] { "ebx", "ecx", "edx", "edi" };
 
             Random rand = new Random();
             void removeRegTask (string task)
@@ -309,7 +369,7 @@ namespace Qscript
                 string r;
                 if (reg.EndsWith("!"))
                 {
-                    return ("eax", "eax");
+                    return (DataBase.LongAX, DataBase.LongAX);
                 }
                 if (reg.EndsWith("safe"))
                 {
@@ -327,7 +387,7 @@ namespace Qscript
                     reg = reg.Replace(regType, "");
                     if (reg.EndsWith("!"))
                     {
-                        return (DataBase.regs["eax"][regSize], "eax");
+                        return (DataBase.regs[DataBase.LongAX][regSize], DataBase.LongAX);
                     }
 
                     string regReturn = string.Empty;
@@ -345,7 +405,7 @@ namespace Qscript
                     reg = reg.Replace(regType, "");
                     if (reg.EndsWith("!"))
                     {
-                        return (DataBase.regs["eax"][regSize], "eax");
+                        return (DataBase.regs[DataBase.LongAX][regSize], DataBase.LongAX);
                     }
 
                     string regReturn = string.Empty;
@@ -596,7 +656,7 @@ namespace Qscript
                         varsmemory.Clear();
                         varsmemorytypes.Clear();
                         string resualtProcString = $"{patterns[0].value}: ";//$"proc {patterns[0].value} ";
-                        localvarssize = Convert.ToInt32(patterns[1].value) * 4;
+                        localvarssize = Convert.ToInt32(patterns[1].value);
 
                         /*
                          push ebp
@@ -604,7 +664,22 @@ namespace Qscript
                          */
                         if (_inst.value == "proc")
                         {
-                            resualtProcString += $"\n    push ebp\n    mov ebp, esp\n    sub esp, {((localvarssize == 0) ? "0" : Convert.ToString(localvarssize))}\n";
+                            resualtProcString += $"\n    push {DataBase.OnStackPtrReg}\n    mov {DataBase.OnStackPtrReg}, {DataBase.StackPtrReg}\n    sub {DataBase.StackPtrReg}, {((localvarssize == 0) ? "0" : Convert.ToString(localvarssize))}\n";
+                            /*
+                            push edi
+                            mov edi, esp; edi = начало выделенной области
+                            xor eax, eax
+                            mov ecx, 100 / 4; 25 dword'ов = 100 байт
+                            rep stosd
+                            pop edi
+                            */
+                            if (localvarssize == 4)
+                                resualtProcString += $"    mov {DataBase.INDICATORtypearglow}[{DataBase.OnStackPtrReg}-4], 0\n";
+                            else if (localvarssize == 8)
+                                resualtProcString += $"    mov {DataBase.INDICATORtypearglow}[{DataBase.OnStackPtrReg}-4], 0\n    mov {DataBase.INDICATORtypearglow}[{DataBase.OnStackPtrReg}-8], 0\n";
+                            else if (localvarssize != 0)
+                                resualtProcString += $"    push {DataBase.LongDI}\n    mov {DataBase.LongDI}, {DataBase.StackPtrReg}\n    xor {DataBase.LongAX}, {DataBase.LongAX}\n    mov {DataBase.LongCX}, {localvarssize / 4}\n    rep stosd\n    pop {DataBase.LongDI}\n";
+
 
                             for (int j = 2; j < patterns.Count; j++)
                             {
@@ -618,8 +693,8 @@ namespace Qscript
                                     { vars[patterns[j].value] = "*" + patterns[j + 2].value; }
                                     else { vars.Add(patterns[j].value, "*" + patterns[j + 2].value); }
                                     //resualtProcString += $" {patterns[j].value}:DWORD ,";
-                                    varsmemory.Add(patterns[j].value, $"ebp+{argssize + 8}");
-                                    argssize += 4;
+                                    varsmemory.Add(patterns[j].value, $"{DataBase.OnStackPtrReg}+{argssize + 8}");
+                                    argssize += DataBase.LongPtrSize;
                                     j++;
                                 }
                                 else if (!DataBase.typesarg.ContainsValue(patterns[j + 1].value))
@@ -629,8 +704,8 @@ namespace Qscript
                                     if (vars.ContainsKey(patterns[j].value))
                                     { vars[patterns[j].value] = "*" + patterns[j + 1].value; }
                                     else { vars.Add(patterns[j].value, "*" + patterns[j + 1].value); }
-                                    varsmemory.Add(patterns[j].value, $"ebp+{argssize + 8}");
-                                    argssize += 4;
+                                    varsmemory.Add(patterns[j].value, $"{DataBase.OnStackPtrReg}+{argssize + 8}");
+                                    argssize += DataBase.LongPtrSize;
                                 }
                                 else
                                 {
@@ -638,8 +713,8 @@ namespace Qscript
                                     if (vars.ContainsKey(patterns[j].value))
                                     { vars[patterns[j].value] = patterns[j + 1].value; }
                                     else { vars.Add(patterns[j].value, patterns[j + 1].value); }
-                                    varsmemory.Add(patterns[j].value, $"ebp+{argssize + 8}");
-                                    argssize += 4;
+                                    varsmemory.Add(patterns[j].value, $"{DataBase.OnStackPtrReg}+{argssize + 8}");
+                                    argssize += DataBase.LongPtrSize;
                                 }
                                 args.Add(patterns[j].value);
                                 j++;
@@ -670,10 +745,10 @@ namespace Qscript
                         oldVars.Clear();
                         if (_inst.value == "endp")
                         {
-                            resualt.Append($"    add esp, {((localvarssize == 0) ? "0" : Convert.ToString(localvarssize))}");
-                            resualt.Append("    mov esp, ebp\n");
-                            resualt.Append("    pop ebp\n");
-                            resualt.Append("    ret\n\n");
+                            resualt.Append($"    add {DataBase.StackPtrReg}, {((localvarssize == 0) ? "0" : Convert.ToString(localvarssize))}");
+                            resualt.Append($"    mov {DataBase.StackPtrReg}, {DataBase.OnStackPtrReg}\n");
+                            resualt.Append($"    pop {DataBase.OnStackPtrReg}\n");
+                            resualt.Append($"    ret\n\n");
                         } else
                         {
                             resualt.Append("    mov dx, 0x20\n");
@@ -692,59 +767,83 @@ namespace Qscript
 
                         //string resualtLocalString = $"local {patterns[0].value.Trim()} ";
                         //Console.WriteLine(resualtLocalString + " || " + patterns[1]);
-                        if (patterns[1].value.Trim().First() == '*')
+                        if (patterns[1].value.Trim().First() == '+')
+                        {
+                            localvarsoffset += Convert.ToInt32(patterns[3].value.Trim());
+                            //resualt.Append($"{patterns[0].value.Trim()} equ ebp-{localvarsoffset}\n");
+                            //resualtLocalString += $" dd 0\n";
+                            if (!vars.ContainsKey(patterns[0].value)) vars.Add(patterns[0].value.Trim(), patterns[2].value.Trim());
+                            else vars[patterns[0].value] = patterns[2].value.Trim();
+                            varsmemorytypes.Add($"{DataBase.OnStackPtrReg}-{localvarsoffset}", patterns[2].value.Trim());
+                            varsmemory.Add(patterns[0].value.Trim(), $"{DataBase.OnStackPtrReg}-{localvarsoffset}");
+                        } else if (patterns[1].value.Trim().First() == '*')
                         {
                             localvarsoffset += 4;
                             //resualtLocalString += $" dd 0\n";
                             if (!vars.ContainsKey(patterns[0].value)) vars.Add(patterns[0].value.Trim(), "*" + patterns[2].value);
                             else vars[patterns[0].value] = "*" + patterns[2].value;
-                            varsmemorytypes.Add($"ebp-{localvarsoffset}", "*" + patterns[2].value.Trim());
-                            varsmemory.Add(patterns[0].value.Trim(), $"ebp-{localvarsoffset}");
+                            varsmemorytypes.Add($"{DataBase.OnStackPtrReg}-{localvarsoffset}", "*" + patterns[2].value.Trim());
+                            varsmemory.Add(patterns[0].value.Trim(), $"{DataBase.OnStackPtrReg}-{localvarsoffset}");
                         }
                         else if (!DataBase.typesregs.ContainsKey(patterns[1].value.Trim()))
                         {
-                            void localingStaticStruct (string root, string prefix)
+                            void localingStaticStruct (string root, string prefix, bool aligment = true)
                             {
+                                if (ProgramAst.classUnaligment.Contains(root)) aligment = false;
                                 Dictionary<string, CommonNode> fields = ProgramAst.structs[root];
-                                foreach (var field in fields)
+                                foreach (var field in fields.Reverse())
                                 {
-                                    if (field.Value.type == NT.INDICATOR)
+                                    if (field.Value.childs.Count == 1 && field.Value.childs[0].type == NT.STATICARRAY)
                                     {
-                                        //Console.WriteLine(prefix + field.Key);
+                                        int size_ = 1;
+                                        foreach (var counter in field.Value.childs[0].childs)
+                                            if (counter.type == NT.COUNTERARRAY) size_ *= Convert.ToInt32(counter.token.value);
+                                        if (field.Value.type == NT.INDICATOR) size_ *= DataBase.INDICATORalign;
+                                        else size_ *= (DataBase.aligns.ContainsKey(field.Value.token.value) == true) ? DataBase.aligns[field.Value.token.value] : DataBase.getStructSize(field.Value.token.value, ref ProgramAst);
+                                        localvarsoffset += size_;
+                                        varsmemorytypes.Add($"{DataBase.OnStackPtrReg}-{localvarsoffset}", field.Value.token.value);
+                                        varsmemory.Add(prefix + field.Key, $"{DataBase.OnStackPtrReg}-{localvarsoffset}");
+                                        vars.Add(prefix + field.Key, field.Value.token.value);
+                                    } else if (field.Value.type == NT.INDICATOR)
+                                    {
+                                        //Console.WriteLine("\\  " +  prefix + field.Key);
                                         localvarsoffset += 4;
-                                        varsmemorytypes.Add($"ebp-{localvarsoffset}", DataBase.INDICATORtype);
-                                        varsmemory.Add(prefix + field.Key, $"ebp-{localvarsoffset}");
+                                        varsmemorytypes.Add($"{DataBase.OnStackPtrReg}-{localvarsoffset}", "*" + field.Value.token.value);
+                                        varsmemory.Add(prefix + field.Key, $"{DataBase.OnStackPtrReg}-{localvarsoffset}");
                                         vars.Add(prefix + field.Key, "*" + field.Value.token.value);
-                                    } else if (ProgramAst.structs.ContainsKey(field.Key))
+                                    } else if (ProgramAst.structs.ContainsKey(field.Value.token.value))
                                     {
-                                        Console.WriteLine(prefix + field.Key);
-                                        vars.Add(field.Key, field.Value.token.value);
-                                        localingStaticStruct(field.Value.token.value, prefix + "." + field.Key);
+                                        //Console.WriteLine("#" + prefix + field.Key);
+                                        localingStaticStruct(field.Value.token.value, prefix + field.Key + ".");
+                                        varsmemory.Add(prefix + field.Key, $"{DataBase.OnStackPtrReg}-{localvarsoffset}");
+                                        vars.Add(prefix + field.Key, field.Value.token.value);
                                     } else {
-                                        localvarsoffset += 4;
-                                        //Console.WriteLine(prefix + field.Key);
-                                        varsmemorytypes.Add($"ebp-{localvarsoffset}", field.Value.token.value);
-                                        varsmemory.Add(prefix + field.Key, $"ebp-{localvarsoffset}");
+                                        if (aligment) localvarsoffset += 4;
+                                        else localvarsoffset += DataBase.aligns[field.Value.token.value];
+                                        //Console.WriteLine("||  " + prefix + field.Key);
+                                        varsmemorytypes.Add($"{DataBase.OnStackPtrReg}-{localvarsoffset}", field.Value.token.value);
+                                        varsmemory.Add(prefix + field.Key, $"{DataBase.OnStackPtrReg}-{localvarsoffset}");
                                         vars.Add(prefix + field.Key, field.Value.token.value);
                                     }
                                 }
                             }
                             //Console.WriteLine(":::::::: " + patterns[0].value.Trim());
+
+                            localingStaticStruct(patterns[1].value.Trim(), patterns[0].value.Trim() + ".");
                             vars.Add(patterns[0].value.Trim(), patterns[1].value.Trim());
                             //varsmemorytypes.Add($"ebp-{localvarsoffset+4}", patterns[1].value.Trim());
-                            varsmemory.Add(patterns[0].value.Trim(), $"ebp-{localvarsoffset+4}");
-                            localingStaticStruct(patterns[1].value.Trim(), patterns[0].value.Trim() + ".");
+                            varsmemory.Add(patterns[0].value.Trim(), $"{DataBase.OnStackPtrReg}-{localvarsoffset}");
                         } else
                         {
                             localvarsoffset += 4;
                             //resualtLocalString += $" {patterns[1].value} 0\n";
                             if (!vars.ContainsKey(patterns[0].value)) vars.Add(patterns[0].value.Trim(), patterns[1].value.Trim());
                             else vars[patterns[0].value] = patterns[1].value.Trim();
-                            varsmemorytypes.Add($"ebp-{localvarsoffset}", patterns[1].value.Trim());
-                            varsmemory.Add(patterns[0].value.Trim(), $"ebp-{localvarsoffset}");
+                            varsmemorytypes.Add($"{DataBase.OnStackPtrReg}-{localvarsoffset}", patterns[1].value.Trim());
+                            varsmemory.Add(patterns[0].value.Trim(), $"{DataBase.OnStackPtrReg}-{localvarsoffset}");
                         }
                         //if (_inst.value[0] != 'm') resualt.Append(resualtLocalString);
-                        if (_inst.value == "local") resualt.Append($"mov dword[ebp-{localvarsoffset}],0\n");
+                        //if (_inst.value == "local") resualt.Append($"mov dword[ebp-{localvarsoffset}],0\n");
 
                         continue;
                     }
@@ -753,7 +852,7 @@ namespace Qscript
                     // // mov eax, [List.Node.next]
                     for (int j = 0; j < _inst.pattern.Count; j++)
                     {
-                        if (_inst.pattern[j].key == "m"
+                        if ((_inst.pattern[j].key == "m")
                             && !_inst.pattern[j].value.Contains("+")
                             && !_inst.pattern[j].value.Contains("-")
                             && !_inst.pattern[j].value.Contains("*")
@@ -810,14 +909,14 @@ namespace Qscript
                                     {
                                         temp += $".{strs[k]}";
                                         //Console.WriteLine("++ " + temp);
+                                    } else
+                                    {
                                         if (varsmemory.ContainsKey(temp))
                                         {
                                             temp = varsmemory[temp];
                                         }
-                                    } else
-                                    {
-                                        resualt.Append($"mov esi, [{temp}]\n");
-                                        temp = $"esi + {ParentType}.{strs[k]}";
+                                        resualt.Append($"mov {DataBase.LongSI}, {DataBase.INDICATORtypearglow} [{temp}]\n");
+                                        temp = $"{DataBase.LongSI} + {ParentType}.{strs[k]}";
                                         //Console.WriteLine("-- " + temp);
                                     }
                                     ParentTypeIndicator = ProgramAst.structs[ParentType][strs[k]].type;
@@ -900,17 +999,18 @@ namespace Qscript
                             {
                                 resualtMemory = varsmemory[resualtMemory.Trim()];
                             }
-                            if (ParentTypeIndicator == NT.INDICATOR) _size = "dword";
+                            if (ParentTypeIndicator == NT.INDICATOR) _size = DataBase.INDICATORtypearglow;
                             else if (DataBase.typesarg.ContainsKey(ParentType)) _size = DataBase.typesarg[ParentType].ToLower();
-                            else _size = "dword";
+                            else _size = DataBase.INDICATORtypearglow;
 
-                            _inst.pattern[j].value = $" [" + resualtMemory + "]";
+                            _inst.pattern[j].value = $"[" + resualtMemory + "]";
                             string _ins = InstructConcat(_inst);
 
                             if (!_ins.Contains(" qword") && !_ins.Contains(" dword")
-                                && !_ins.Contains(" word") && !_ins.Contains(" byte") 
-                                && !InstructPattern(str, "?|rm"))
+                                && !_ins.Contains(" word") && !_ins.Contains(" byte")  && _inst.value != "lea")
+                                //&& InstructPattern(str, "?|rm"))
                             { _inst.pattern[j].value = $" {_size} [" + resualtMemory + "]"; }
+                            //else { _inst.pattern[j].value = $" {_size} [" + resualtMemory + "]"; }
                             //else 
                             //_inst.pattern[j].value = $" [" + resualtMemory + "]";
                             //if (type == string.Empty) type = vars[strs[0]];
@@ -923,7 +1023,7 @@ namespace Qscript
                                     string size = string.Empty;
                                     int sizeIndex = 0;
 
-                                    if (ParentTypeIndicator == NT.INDICATOR) size = "dword";
+                                    if (ParentTypeIndicator == NT.INDICATOR) size = DataBase.INDICATORtypearglow;
                                     else if (DataBase.typesarg.ContainsKey(ParentType)) size = DataBase.typesarg[ParentType].ToLower();
                                     else size = "";
 
@@ -936,13 +1036,17 @@ namespace Qscript
                                         default: sizeIndex = 1; break;
                                     }
 
-                                    if (_inst.value != "lea" && _inst.value != "movsx")
+                                    if (_inst.value != "call" && _inst.value != "lea" && _inst.value != "movsx")
                                     {
                                         _inst.pattern[k].value = DataBase.regs[DataBase.uregs[_inst.pattern[k].value]][sizeIndex];
                                         for (int h = 0; h < _inst.pattern.Count; h++)
                                         {
                                             if (_inst.pattern[h].key == "r")
                                                 _inst.pattern[h].value = DataBase.regs[DataBase.uregs[_inst.pattern[h].value]][sizeIndex];
+                                            else if (_inst.pattern[h].key == "m" && _inst.value == "mov" && !_inst.ToString().Contains("word") && !_inst.ToString().Contains("byte"))
+                                            {
+                                                _inst.pattern[h].value = _size + " " + _inst.pattern[h].value;
+                                            }
                                         }
                                     }
                                 }
@@ -967,10 +1071,10 @@ namespace Qscript
                         string sizeLeft = string.Empty;
                         string typeLeft;
 
-                        int index = _inst.pattern[0].value.IndexOf("ebp-");
+                        int index = _inst.pattern[0].value.IndexOf($"{DataBase.OnStackPtrReg}-");
                         if (index != -1)
                         {
-                            string outstring = "ebp-";
+                            string outstring = $"{DataBase.OnStackPtrReg}-";
                             for (int a = index; a < _inst.pattern[0].value.Length-index-1; a++)
                             {
                                 if (_inst.pattern[0].value[a] >= '0' && _inst.pattern[0].value[a] <= '9')
@@ -986,7 +1090,7 @@ namespace Qscript
                                 case "dd": sizeLeft = "dword"; break;
                                 case "dw": sizeLeft = "word";  break;
                                 case "db": sizeLeft = "byte";  break;
-                                default: sizeLeft = "dword"; break;
+                                default: sizeLeft = DataBase.INDICATORtypearglow; break;
                             }
                         }
 
@@ -997,7 +1101,7 @@ namespace Qscript
 
                         if (index != -1)
                         {
-                            string outstring = "ebp+";
+                            string outstring = $"{DataBase.OnStackPtrReg}+";
                             for (int a = index; a < _inst.pattern[0].value.Length - index; a++)
                             {
                                 if (_inst.pattern[0].value[a] >= '0' && _inst.pattern[0].value[a] <= '9')
@@ -1013,7 +1117,7 @@ namespace Qscript
                                 case "dd": sizeLeft = "dword"; break;
                                 case "dw": sizeLeft = "word"; break;
                                 case "db": sizeLeft = "byte"; break;
-                                default: sizeLeft = "dword"; break;
+                                default: sizeLeft = DataBase.INDICATORtypearglow; break;
                             }
                         }
                         //for (int s = 0; s < _inst.pattern.Count; s++)
@@ -1043,6 +1147,9 @@ namespace Qscript
 
         public static StringData TranslationS (List<inst> instructs, Dictionary<string, string> varGlobal)
         {
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("Start Alignment...");
+            Console.ResetColor();
             StringData resualt = new StringData();
 
             for (int i = 0; i < instructs.Count; i++)
@@ -1050,8 +1157,25 @@ namespace Qscript
                 inst _instuct = instructs[i];
                 (List<patternNode> pattern1, string str) = GetPattern(_instuct);
 
+                //if (_instuct.value == "mov" && pattern1.Count == 2 && pattern1[0].value == "rax" && (pattern1[1].value == "r15" || pattern1[1].value == "r15d"))
+                //{
+                //    Console.WriteLine($"--{pattern1[0].value}-{pattern1[0].key} | {pattern1[1].value}-{pattern1[1].key}");
+                //}
+                //if (i >= 0 && i <= 200) Console.WriteLine(_instuct.ToString());
+                
 
-                if (InstructPattern(str, "mov|mr"))
+                if (_instuct.value == "push" && pattern1[0].key == "r")
+                {
+                    resualt.Append($"push {DataBase.regs[pattern1[0].value][DataBase.RegsTop]}\n");
+                    continue;
+                }
+                if (_instuct.value == "pop" && pattern1[0].key == "r")
+                {
+                    resualt.Append($"pop {DataBase.regs[pattern1[0].value][DataBase.RegsTop]}\n");
+                    continue;
+                }
+
+                if (_instuct.value == "mov" && InstructPattern(str, "mov|mr"))
                 {
                     //Console.WriteLine(InstructConcat(_instuct));
                     int _sizeRight = DataBase.uaregs[pattern1[1].value.Trim()];
@@ -1067,7 +1191,13 @@ namespace Qscript
                     resualt.Append($"mov {sizeRight} {pattern1[0].value}, {pattern1[1].value}\n");
                     continue;
                 }
-                if (InstructPattern(str, "mov|rvm"))
+                //if (InstructPattern(str, "mov|rm"))
+                //{
+                //    string size = DataBase.uaregs[pattern1[1].value.Trim()];
+                //    resualt.Append($"mov {pattern1[0].value}, {size} {pattern1[1].value}\n");
+                //    continue;
+                //}
+                if (_instuct.value == "mov" && InstructPattern(str, "mov|rvm"))
                 {
                     //Console.WriteLine(InstructConcat(_instuct));
                     string _size = pattern1[1].value.Trim();
@@ -1082,12 +1212,12 @@ namespace Qscript
                     }
                     string newReg;
                     if (size == DataBase.aregs[pattern1[0].value.Trim()]) newReg = pattern1[0].value.Trim();
-                    else newReg = DataBase.regs[DataBase.uregs[pattern1[0].value.Trim()]][size];
+                    else newReg = DataBase.regs[pattern1[0].value.Trim()][size];
                     //Console.WriteLine($"mov {sizeRight} {pattern1[0].value}, {pattern1[1].value} ------- {_sizeRight} {sizeRight}\n");
                     resualt.Append($"mov {newReg}, {pattern1[1].value} {pattern1[2].value}\n");
                     continue;
                 }
-                if (InstructPattern(str, "mov|vmr"))
+                if (_instuct.value == "mov" && InstructPattern(str, "mov|vmr"))
                 {
                     string _size = pattern1[0].value.Trim();
                     int size;
@@ -1099,11 +1229,46 @@ namespace Qscript
                         case "byte": size = 3; break;
                         default: size = 1; break;
                     }
-                    string newReg = DataBase.regs[DataBase.uregs[pattern1[2].value.Trim()]][size];
+                    string newReg = DataBase.regs[pattern1[2].value.Trim()][size];
                     //Console.WriteLine($"mov {sizeRight} {pattern1[0].value}, {pattern1[1].value} ------- {_sizeRight} {sizeRight}\n");
                     resualt.Append($"mov {pattern1[0].value} {pattern1[1].value}, {newReg}\n");
                     continue;
                 }
+
+                if (DataBase.MainBitDepth == 64 && InstructPattern(str, "call|m"))
+                {
+                    resualt.Append($"mov {DataBase.LongSI}, {pattern1[0].value}\n");
+                    resualt.Append($"call {DataBase.LongSI}\n");
+                    continue;
+                }
+
+                if (_instuct.value == "mov" && InstructPattern(str, "mov|rr"))
+                {
+                    string reg1 = DataBase.regs[DataBase.uregs[pattern1[0].value]][DataBase.aregs[pattern1[1].value]];
+                    resualt.Append($"mov {reg1}, {pattern1[1].value}\n");
+                    continue;
+                }
+                if (_instuct.value == "movd" && InstructPattern(str, "movd|vr") && DataBase.aregs[pattern1[1].value] == 0)
+                {
+                    resualt.Append($"movd {pattern1[0].value}, {DataBase.regs[DataBase.uregs[pattern1[1].value]][1]}\n");
+                    continue;
+                }
+                if (_instuct.value == "movd" && InstructPattern(str, "movd|rv") && DataBase.aregs[pattern1[0].value] == 0)
+                {
+                    resualt.Append($"movd {DataBase.regs[DataBase.uregs[pattern1[0].value]][1]}, {pattern1[1].value}\n");
+                    continue;
+                }
+                if (_instuct.value == "movsx" && InstructPattern(str, "movsx|rr") && DataBase.aregs[pattern1[1].value] == 1)
+                {
+                    resualt.Append($"movsxd {pattern1[0].value}, {pattern1[1].value}\n");
+                    continue;
+                }
+                if (_instuct.value == "movzx" && InstructPattern(str, "movzx|rr") && DataBase.aregs[pattern1[1].value] == 1)
+                {
+                    resualt.Append($"movzxd {pattern1[0].value}, {pattern1[1].value}\n");
+                    continue;
+                }
+
                 resualt.Append(InstructConcat(_instuct));
             }
 
@@ -1144,13 +1309,14 @@ namespace Qscript
                         }
                     }
 
-                    if (InstructPattern(str, "?|rr") && _instuct.value != "out" && _instuct.value != "in" && _instuct.value != "lea")
+                    if (InstructPattern(str, "?|rr") && _instuct.value != "call" && _instuct.value != "out" && _instuct.value != "in" && _instuct.value != "lea")
                     {  // sizeLeft == 4 & sizeRight == 1
                         int sizeLeft = DataBase.uaregs[pattern1[0].value];
                         int sizeRight = DataBase.uaregs[pattern1[1].value];
+                        //if (pattern1[0].value == "rax" && pattern1[1].value == "r15d") Console.WriteLine(_instuct.ToString());
                         if (sizeRight > sizeLeft)
                         {
-                            string reg = DataBase.regs[DataBase.uregs[pattern1[1].value]][DataBase.aregs[pattern1[0].value]];
+                            string reg = DataBase.regs[pattern1[1].value][DataBase.aregs[pattern1[0].value]];
                             bool flag = false;
                             for(int f = 0; f < _instuct.pattern.Count; f++)
                             {
@@ -1160,7 +1326,12 @@ namespace Qscript
                         }
                         if (sizeRight < sizeLeft)
                         {
-                            if (_instuct.value == "movzx")
+                            //if (pattern1[0].value == "rax" && pattern1[1].value == "r15d") Console.WriteLine(_instuct.ToString());
+                            if (_instuct.value == "movsx")
+                            {
+
+                            }
+                            else if (_instuct.value == "movzx")
                             {
                                 
                             }
@@ -1185,6 +1356,8 @@ namespace Qscript
                                 //continue;
                                 //resualt.Append($"xor {reg}, {reg}");
                             }
+                            resualt.Append(_instuct.ToString());
+                            continue;
                         }
                     }
 
@@ -1196,19 +1369,33 @@ namespace Qscript
                     }
                     if (_instuct.value == "imul" && pattern1[1].key == "n"  && Convert.ToInt32(pattern1[1].value) == 2)
                     {
-                        resualt.Append($"shl {pattern1[0].value}, 1");
+                        resualt.Append($"shl {pattern1[0].value}, 1\n");
                         continue;
                     }
                     if (_instuct.value == "imul" && pattern1[1].key == "n" && Convert.ToInt32(pattern1[1].value) == 4)
                     {
-                        resualt.Append($"shl {pattern1[0].value}, 2");
+                        resualt.Append($"shl {pattern1[0].value}, 2\n");
                         continue;
                     }
                     if (_instuct.value == "imul" && pattern1[1].key == "n" && Convert.ToInt32(pattern1[1].value) == 8)
                     {
-                        resualt.Append($"shl {pattern1[0].value}, 3");
+                        resualt.Append($"shl {pattern1[0].value}, 3\n");
                         continue;
                     }
+
+                    if (InstructPattern(str, "mov|rn") && InstructPattern(str2, "shl|rn") && InstructCmpReg(pattern1, pattern2))
+                    {
+                        int value = Convert.ToInt32(pattern1[1]) << Convert.ToInt32(pattern2[1]);
+                        resualt.Append($"mov {pattern1[0]}, {value}\n");
+                        continue;
+                    }
+                    if (InstructPattern(str, "mov|rn") && InstructPattern(str2, "shr|rn") && InstructCmpReg(pattern1, pattern2))
+                    {
+                        int value = Convert.ToInt32(pattern1[1]) >> Convert.ToInt32(pattern2[1]);
+                        resualt.Append($"mov {pattern1[0]}, {value}\n");
+                        continue;
+                    }
+
                     /*if (_instuct.value == "mov" && pattern1[0].key == "m" && 
                         pattern1[1].key == "r" && pattern2[0].key == "r" && pattern1[1].value == pattern2[0].value)
                     {
@@ -1257,9 +1444,9 @@ namespace Qscript
                         //continue;
                     }
                     // |case7| - call
-                    if (InstructPattern(str, "mov|rc") && InstructPattern(str2, "push|r") && InstructCmpReg(pattern1, pattern2))
+                    if (InstructPattern(str, "mov|rv") && InstructPattern(str2, "push|r") && InstructCmpReg(pattern1, pattern2))
                     {
-                        resualt.Append(InstructConcat(CopyArgInstruct(_instructSecond, _instuct, "c"))); i++;
+                        resualt.Append(InstructConcat(CopyArgInstruct(_instructSecond, _instuct, "v"))); i++;
                         continue;
                     }
                     // |case8| - call

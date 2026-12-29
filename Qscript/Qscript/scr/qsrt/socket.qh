@@ -1,0 +1,111 @@
+defif TPLATFORM == PWIN
+{
+    extern-library ws2_32 "ws2_32.dll"
+
+    extern
+    extern-func int32 WSAStartup(uint16 wVersionRequested, WSADATA* lpWSAData)
+    extern-func int32 WSACleanup()
+    extern-func int32 WSAGetLastError()
+    extern-func SOCKET socket(int32 af, int32 type, int32 protocol)
+    extern-func int32  bind(SOCKET socket, SOCKADDR* name, int32 namelen)
+    extern-func int32  listen(SOCKET socket, int32 backlog)
+    extern-func SOCKET accept(SOCKET socket, SOCKADDR* addr, ptr addrlen)
+    extern-func int32  connect(SOCKET socket, SOCKADDR* name, int32 namelen)
+    extern-func int32  send(SOCKET socket, byte* buf, int32 len, int32 flags)
+    extern-func int32  recv(SOCKET socket, byte* buf, int32 len, int32 flags)
+    extern-func int32  shutdown(SOCKET socket, int32 how)
+    extern-func int32  closesocket(SOCKET socket)
+    extern-func int32  sendto(SOCKET socket, int8* buf, int32 len, int32 flags, SOCKADDR* to, int32 tolen)
+    extern-func int32  recvfrom(SOCKET socket, int8* buf, int32 len, int32 flags, SOCKADDR* from_a, ptr fromlen)
+    extern-func int32  setsockopt(SOCKET socket, int32 level, int32 optname, ptr optval, int32 optlen)
+    extern-func int32  getsockopt(SOCKET socket, int32 level, int32 optname, ptr optval, ptr optlen)
+    extern-func int32  ioctlsocket(SOCKET socket, int32 cmd, ptr argp)
+    extern-func int16 htons(uint16 hostshort)
+    extern-func int16 ntohs(uint16 netshort)
+    extern-func int32 htonl(uint32 hostlong)
+    extern-func int32 ntohl(uint32 netlong)
+    extern-func int32 select(int32 nfds, FD_SET* readfds, FD_SET* writefds, FD_SET* exceptfds, TIMEVAL* timeout)
+    extern-func int32 inet_pton(int32 family, byte* src, LP dst)
+    extern-func byte* inet_ntop(int32 family, LP src, byte* dst, int32 size)
+    extern from ws2_32
+}
+
+typedef SOCKET  long//UINT_PTR
+typedef ADDRESS_FAMILY int16
+
+const AF_INET          = 2
+const SOCK_STREAM      = 1
+const IPPROTO_TCP      = 6
+const INADDR_ANY       = 0
+const SOMAXCONN        = 0x7FFFFFFF
+const INVALID_SOCKET   = -1
+const SOCKET_ERROR     = -1
+
+const SD_RECEIVE       = 0
+const SD_SEND          = 1
+const SD_BOTH          = 2
+const SOL_SOCKET       = 0xFFFF
+const SO_REUSEADDR     = 0x0004
+const SO_RCVTIMEO      = 0x1006
+const SO_SNDTIMEO      = 0x1005
+const SO_BROADCAST     = 0x0020
+const TCP_NODELAY      = 0x0001
+
+const FIONBIO          = 0x8004667E
+const WSAEWOULDBLOCK   = 10035
+const WSAETIMEDOUT     = 10060
+const WSAECONNREFUSED  = 10061
+const WSAEADDRINUSE    = 10048
+const WSANOTINITIALISED = 10093
+const TCP_NODELAY = 1
+
+struct in_addr {
+    uint32 s_addr
+}
+
+struct @unaligment _sockaddr {
+    uint16 sa_family
+    int8   sa_data[14]
+}
+
+struct @unaligment _sockaddr_in {
+    uint16      sin_family
+    uint16      sin_port
+    in_addr     sin_addr
+    int8        sin_zero[8]
+}
+
+//defif __BITDEPTH__ == 32
+struct @unaligment _WSADATA {
+    uint16 wVersion
+    uint16 wHighVersion
+    int8   szDescription[257]
+    int8   szSystemStatus[129]
+    uint16 iMaxSockets
+    uint16 iMaxUdpDg
+    int8   _pad[2]
+    int8*  lpVendorInfo
+}
+
+//defif __BITDEPTH__ == 64
+//struct @unaligment _WSADATA {
+//    uint16 wVersion
+//    uint16 wHighVersion
+//    uint16 iMaxSockets
+//    uint16 iMaxUdpDg
+//    int8*  lpVendorInfo
+//    int8   szDescription[257]
+//    int8   szSystemStatus[129]
+//    int8   _pad[6]
+//}
+
+struct timeval {
+    int32 tv_sec
+    int32 tv_usec
+}
+
+define FD_SETSIZE 64
+struct fd_set {
+    uint32 fd_count
+    SOCKET fd_array[FD_SETSIZE]
+}

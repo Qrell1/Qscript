@@ -1,0 +1,68 @@
+defif TPLATFORM == PQOS
+{
+    void ExitProcess (int32 codeError)  {}
+    int8 SetConsoleTitle () {}     
+    long GetStdHandle (int32 A) {}
+    int8 SetConsoleTextAttribute () {}            
+    long GetProcessHeap () {}    
+    void HeapAlloc () {}            
+    int8 HeapFree () {}                
+    void VirtualAlloc () {}             
+    int8 VirtualFree () {}                
+    int8 WriteConsoleW () {}               
+    long GetModuleHandleW (long lpModuleName) {}
+    int32 GetTickCount () {}
+        
+    void Sleep(int32 dwMilliseconds) {}    
+    bool ReadConsoleW(
+      HANDLE hConsoleInput,
+      LP lpBuffer,
+      DWORD nNumberOfCharsToRead,
+      LPDWORD lpNumberOfCharsRead,
+      LP pInputControl) {}
+    bool SetConsoleCursorPosition(HANDLE hConsole, COORD position) {}
+
+    void GetSystemTime(SystemTime* time)
+    {}
+    
+    void QueryPerformanceFrequency(long a) {}
+    void QueryPerformanceCounter(long a) {}
+    
+    void CreateDirectoryW (string path, long a) {}
+    HANDLE CreateFileW (
+      string file,
+      DWORD  dwDesiredAccess,
+      DWORD  dwShareMode,
+      LP     lpSecurityAttributes, // optional
+      DWORD  dwCreationDisposition,
+      DWORD  dwFlagsAndAttributes,
+      HANDLE hTemplateFile) {} // optional-last 
+      
+    void DeleteFileW (string lpFileName) {}
+    
+    LONG GetFileSize (
+      HANDLE  hFile,
+      LP lpFileSizeHigh) {}
+    
+    BOOL ReadFile(
+      HANDLE hFile,
+      LP     lpBuffer,
+      DWORD  nNumberOfBytesToRead,
+      LP     lpNumberOfBytesRead,
+      LP     lpOverlapped) {}
+      
+    BOOL WriteFile(
+      HANDLE hFile, 
+      string lpBuffer,
+      DWORD nNumberOfBytesToWrite, 
+      LP lpNumberOfBytesWritten,
+       LP lpOverlapped) {}
+       
+    BOOL CloseHandle(
+      HANDLE hObject) {}
+      
+    LONG GetModuleFileNameW(
+      long hModule,
+      string*  lpFilename,
+      int32   nSize) {}
+}

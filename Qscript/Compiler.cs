@@ -2,10 +2,12 @@ using Microsoft.SqlServer.Server;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.PerformanceData;
 using System.IO;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -132,17 +134,23 @@ namespace Qscript
             _objProg.local = !_objProg.local;
         }
 
+        public void genDebug(CommonNode root)
+        {
+            if (ModeApp == ModeApp.debug && root.type != NT.FUNC && root.type != NT.BODY && root.type != NT.VAR && root.type != NT.ASM && root.type != NT.ROOT && _objProg.code != _objProg.macroData && old != root.token.pos)
+            {
+                (string file, int pos) = Syntax.getFileName(root.token.pos);
+                //_objProg.code.Append($"\nmov ebx, {root.token.pos}");
+                _objProg.code.Append($"\nmov [s6$tacket], {root.token.pos}");
+                old = root.token.pos;
+            }
+        }
+
         public void Translation (CommonNode root, int z_buffer)
         {
             //Console.WriteLine($"[DEBUG]--PrintAST>{GenSpaces(z_buffer)} |Тип:{root.type} [{root.token.value}] Дочерних узлов:{root.childs.Count}");
             //if (z_buffer != 0)
             //_objProg.code.Append("  ");
-            if (ModeApp == ModeApp.debug && root.type != NT.ROOT && _objProg.code != _objProg.macroData && old != root.token.pos)
-            {
-                //_objProg.code.Append($"\nmov ebx, {root.token.pos}");
-                _objProg.code.Append($"\nmov [s6$tacket], {root.token.pos}");
-                old = root.token.pos;
-            }
+            genDebug(root);
             switch (root.type)
             {
                 case NT.ROOT:
@@ -152,6 +160,9 @@ namespace Qscript
                         CommonNode child = root.childs[i];
                         Translation(child, z_buffer + 1);
                     }
+                    break;
+                case NT.STATICARRAY:
+                    translationStaticArray(root, z_buffer);
                     break;
                 case NT.OFFSET:
                     translationOffset(root, z_buffer);
@@ -298,6 +309,99 @@ namespace Qscript
                     break;
             }
         }
+        private void translationStaticArray(CommonNode root, int z_buffer)
+        {
+            CommonNode varNode = root.childs[0];
+            CommonNode typeNode = varNode.childs[0];
+            CommonNode stackNode = root.childs.Last();
+
+            string directive = "dd";
+            if (typeNode.type == NT.INDICATOR) directive = "dd";
+            else if (!DataBase.types.ContainsKey(typeNode.token.value)) directive = typeNode.token.value;
+            else directive = DataBase.types[typeNode.token.value];
+            int typeSize = DataBase.getTypeSize(typeNode, ref ProgramAst);
+
+            List<int> counterNodes = new List<int>();
+            int counter = 1;
+            int counterLen = 0;
+
+            foreach (var child in root.childs)
+            {
+                if (child.type == NT.COUNTERARRAY)
+                {
+                    int value = Convert.ToInt32(child.token.value);
+                    counterNodes.Add(value);
+                    counter *= value;
+                    counterLen++;
+                }
+            }
+
+            int arraysize = counter * typeSize;
+
+            if (root.childs.Count-counterLen == 1 || _objProg.local == true)
+            {
+                if (_objProg.local == true) { _objProg.code.Append($"local {varNode.token.value} +{directive} {arraysize}\n"); localvarssize += arraysize; }
+                else _objProg.data.Append($"{varNode.token.value}:\n rb {arraysize}\n");
+                if (!varSpace.AllContainsKey(varNode.token.value)) varSpace.AddVar(varNode.token.value, typeNode);
+                varNode.childs.Clear();
+                return;
+            }
+
+            bool cheakOffsetBody(CommonNode node)
+            {
+                bool _flag = true;
+                foreach (var child in node.childs)
+                {
+                    if (child.type == NT.OFFSETBODY) _flag = (cheakOffsetBody(child) == false) ? false : _flag;
+                    else if (child.type == NT.NUMBER) return true;
+                    else return false;
+                }
+                return _flag;
+            }
+            bool flag = cheakOffsetBody(stackNode);
+
+            if (!flag)
+            {
+                if (_objProg.local == true) { _objProg.code.Append($"local {varNode.token.value} +{directive} {arraysize}\n"); localvarssize += arraysize; }
+                else { _objProg.data.Append($"{varNode.token.value}:\n rb {arraysize}\n"); }
+                if (!varSpace.AllContainsKey(varNode.token.value)) varSpace.AddVar(varNode.token.value, typeNode);
+                varNode.childs.Clear();
+                CommonNode binoperNode = new CommonNode(NT.BINOPER, new Token("=", root.token.pos));
+                binoperNode.childs.Add(varNode);
+                stackNode.type = NT.OFFSETBODY;
+                binoperNode.childs.Add(stackNode);
+                Translation(binoperNode, z_buffer + 1);
+                return;
+            }
+
+            string resuatlStr = $"{varNode.token.value}:\n";
+
+            void rec(CommonNode node, int i)
+            {
+                int j = 0;
+                bool addflag = false;
+                for (int c = 0; c < node.childs.Count; c++)
+                {
+                    CommonNode child = node.childs[c];
+                    if (i+1 == counterLen)
+                    {
+                        if (!addflag) { resuatlStr += $" {directive} "; addflag = true; }
+                        resuatlStr += child.token.value;
+                        if (c+1 < node.childs.Count) resuatlStr += ", ";
+                        j++;
+                    } else if (child.type == NT.OFFSETBODY)
+                        rec(child, i + 1);
+                }
+                if (i+1 == counterLen)
+                {
+                    resuatlStr += $"\nrb {(counterNodes[i]*typeSize)-(j*typeSize)}\n";
+                }
+            }
+            varNode.childs.Clear();
+            if (!varSpace.AllContainsKey(varNode.token.value)) varSpace.AddVar(varNode.token.value, typeNode);
+            rec(stackNode, 0);
+            _objProg.data.Append(resuatlStr);
+        }
         private void translationBreak(CommonNode root, int z_buffer)
         {
             string pre = (funcName != "") ? funcName + "." : "";
@@ -312,13 +416,16 @@ namespace Qscript
         {
             CommonNode exprNode = root.childs[0];
             CommonNode varNode = root.childs[1];
+            CommonNode varType = DataBase.getFormulaNodeType(varNode, ref varSpace, ref ProgramAst);
 
             offsetTemp = string.Empty;
             string type = string.Empty;
             string size = string.Empty;
             string varString = string.Empty;
 
-            if (varNode.type == NT.VAR)
+            if (varNode.type == NT.VAR && varType.type == NT.TYPE)
+                varString = $"{varNode.token.value}";
+            else if (varNode.type == NT.VAR && varType.type == NT.INDICATOR)
                 varString = $"[{varNode.token.value}]";
             else
             {
@@ -348,12 +455,19 @@ namespace Qscript
             type = (type != "") ? type : getSize(varNode.token.value, varNode);
             //Console.WriteLine(varNode.token.value + " : " + getSize(varNode.token.value, varNode));
             _objProg.code.Append($"imul {reg}, {type}\n");
-            _objProg.code.Append($"mov .reg{regIndex++}, {varString}\n");
+
+            //_objProg.code.Append($"add {reg}, {varString}\n");
+            if (varNode.type == NT.VAR && varType.type == NT.TYPE)
+            {
+                _objProg.code.Append($"lea eax, [{varString}]\n");
+                _objProg.code.Append($"add {reg}, eax\n");
+            }
+            else _objProg.code.Append($"add {reg}, {varString}\n");
 
 
             if (flag)
             {
-                _objProg.code.Append($"add {reg}, .reg{regIndex - 1}");
+                //_objProg.code.Append($"add {reg}, .reg{regIndex - 1}");
                 _objProg.code.Append($"mov .reg{regIndex++}{size}, {size} [{reg}]\n");
                 regReturn = $".reg{regIndex - 1}{size}";
 
@@ -361,9 +475,9 @@ namespace Qscript
             }
             else
             {
-                _objProg.code.Append($"add .reg{regIndex - 1}, {reg}");
-                regReturn = $"{size} [.reg{regIndex - 1}]";
-                return new string[] { $".reg{regIndex - 1}", size };
+                //_objProg.code.Append($"add .reg{regIndex - 1}, {reg}");
+                regReturn = $"{size} [{reg}]"; // .reg{regIndex - 1}
+                return new string[] { $"{reg}", size };
             }
             offsetTemp = type;
             return null;
@@ -745,7 +859,7 @@ namespace Qscript
                 _objProg.code.Append($"jne .{pre}iter{iterNumber}\n");
                 if (isNodeType(NT.BREAK, bodyNode))
                 {
-                    _objProg.code.Append($"jmp nop{pre}iter{iterNumber}");
+                    _objProg.code.Append($"jmp .nop{pre}iter{iterNumber}");
                     _objProg.code.Append($".break{pre}iter{iterNumber}:");
                     _objProg.code.Append($"pop {reg}\n");
                     _objProg.code.Append($".nop{pre}iter{iterNumber}:");
@@ -831,7 +945,7 @@ namespace Qscript
                 }
                 _objProg.code.Append($"mov .reg{regIndex++}, {DataBase.aligns["long"]}\n");
             }
-            else { _objProg.code.Append($"mov .reg{regIndex++}, SIZE_{varNode.token.value.ToUpper()}\n"); }
+            else { _objProg.code.Append($"mov .reg{regIndex++}, SIZE_{varNode.token.value}\n"); }
         }
         private void translationRefVar (CommonNode root, int z_buffer)
         {
@@ -841,7 +955,7 @@ namespace Qscript
             _objProg.code.Append($"mov eax, [esp+{ProgramAst.resualtFunc[call.token.value].token.value}.{root.token.value}-4]\n");
             //_objProg.code.Append($"mov [eax], [esp-{ProgramAst.resualtFunc[call.token.value].token.value}.{root.token.value}]\n");
             _objProg.code.Append($"add esp, SIZE_{ProgramAst.resualtFunc[call.token.value].token.value.ToUpper()}\n");
-        } // TODO: Переделать регистры на .reg
+        }
         private void translationReturn (CommonNode root, int z_buffer)
         {
 
@@ -856,7 +970,7 @@ namespace Qscript
             if (!DataBase.typesarg.Keys.Contains(returnType.token.value) && returnType.type == NT.INDICATOR)
             {
                 Translation(returnValue, z_buffer + 1);
-                _objProg.code.Append($"mov eax, {regReturn}\n");
+                _objProg.code.Append($"mov {DataBase.LongAX}, {regReturn}\n");
             }
             else if (!DataBase.typesarg.Keys.Contains(returnType.token.value))
             {
@@ -872,7 +986,7 @@ namespace Qscript
                 //regPrefer = "eax";
                 Translation(returnValue, z_buffer + 1);
                 //regPrefer = "";
-                _objProg.code.Append($"mov eax, {regReturn}\n");
+                _objProg.code.Append($"mov {DataBase.LongAX}, {regReturn}\n");
                 //_objProg.code.Append($"mov esi, eax\n");
             }
             _objProg.code.Append($"jmp {funcName}.return\n");
@@ -1071,38 +1185,58 @@ namespace Qscript
                 string floatVar;
                 string floatVar2;
 
-                _objProg.code.Append($"; CMP\n");
+                CommonNode leftChildType = DataBase.getFormulaNodeType(leftChild, ref varSpace, ref ProgramAst);
+                CommonNode rightChildType = DataBase.getFormulaNodeType(rightChild, ref varSpace, ref ProgramAst);
 
-                if (rightChild.type == NT.NUMBER)
+
+                NT typecmp = (leftChildType.token.value == "float" || rightChildType.token.value == "float") ? NT.FLOAT : NT.NUMBER;
+
+                if (typecmp == NT.FLOAT)
                 {
                     Translation(leftChild, z_buffer + 1);
-                    _objProg.code.Append($"cmp {regReturn}, {rightChild.token.value}\n");
-                }
-                else if (rightChild.type == NT.FLOAT)
-                {
-                    Translation(leftChild, z_buffer + 1);
-                    floatVar = getFloatConst(rightChild);
-                    _objProg.code.Append($"cmp {regReturn}, [{floatVar}]\n");
-                } else if (rightChild.type == NT.BOOL)
-                {
-                    Translation(leftChild, z_buffer + 1);
-                    char boolChar = (rightChild.token.value == "true") ? '1' : '0';
-                    _objProg.code.Append($"mov .reg{regIndex++}, {boolChar}\n");
-                    _objProg.code.Append($"cmp {regReturn}, .reg{regIndex-1}\n");
-                } else if (rightChild.type == NT.STRING)
-                {
-                    Translation(leftChild, z_buffer + 1);
-                    translationString(rightChild, z_buffer + 1);
-                    _objProg.code.Append($"mov .reg{regIndex++}, {stringConsts[rightChild.token.value]}\n");
-                    _objProg.code.Append($"cmp {regReturn}, .reg{regIndex-1}\n");
-                }
-                else
-                {
-                    Translation(leftChild, z_buffer + 1);
-                    string _regReturn1 = regReturn;
+                    string leftInstruct = (DataBase.getFormulaNodeType(leftChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
+                    _objProg.code.Append($"push {regReturn}\n");
+
                     Translation(rightChild, z_buffer + 1);
-                    string _regReturn2 = regReturn;
-                    _objProg.code.Append($"cmp {_regReturn1}, {_regReturn2}\n");
+                    string rightInstruct = (DataBase.getFormulaNodeType(rightChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
+                    _objProg.code.Append($"{rightInstruct} xmm1, {regReturn}\n");
+                    _objProg.code.Append($"pop eax\n");
+                    _objProg.code.Append($"{leftInstruct} xmm0, eax\n");
+                    _objProg.code.Append($"ucomiss xmm0, xmm1\n");
+                    root.token.value = "f" + root.token.value;
+                }
+                else {
+                    if (rightChild.type == NT.NUMBER)
+                    {
+                        Translation(leftChild, z_buffer + 1);
+                        _objProg.code.Append($"cmp {regReturn}, {rightChild.token.value}\n");
+                    }
+                    else if (rightChild.type == NT.FLOAT)
+                    {
+                        Translation(leftChild, z_buffer + 1);
+                        floatVar = getFloatConst(rightChild);
+                        _objProg.code.Append($"cmp {regReturn}, [{floatVar}]\n");
+                    } else if (rightChild.type == NT.BOOL)
+                    {
+                        Translation(leftChild, z_buffer + 1);
+                        char boolChar = (rightChild.token.value == "true") ? '1' : '0';
+                        _objProg.code.Append($"mov .reg{regIndex++}, {boolChar}\n");
+                        _objProg.code.Append($"cmp {regReturn}, .reg{regIndex - 1}\n");
+                    } else if (rightChild.type == NT.STRING)
+                    {
+                        Translation(leftChild, z_buffer + 1);
+                        translationString(rightChild, z_buffer + 1);
+                        _objProg.code.Append($"mov .reg{regIndex++}, {stringConsts[rightChild.token.value]}\n");
+                        _objProg.code.Append($"cmp {regReturn}, .reg{regIndex - 1}\n");
+                    }
+                    else
+                    {
+                        Translation(leftChild, z_buffer + 1);
+                        string _regReturn1 = regReturn;
+                        Translation(rightChild, z_buffer + 1);
+                        string _regReturn2 = regReturn;
+                        _objProg.code.Append($"cmp {_regReturn1}, {_regReturn2}\n");
+                    }
                 }
                 //==  - je
                 //!= -jne
@@ -1112,58 +1246,43 @@ namespace Qscript
                 //>= -jge
                 //< -jl
                 //<= -jle
+                Dictionary<string, string> cmpfalses = new Dictionary<string, string> { 
+                    {"==", "jne"}, 
+                    {"!=", "je"},
+                    {">=", "jl"},
+                    {"<=", "jg"},
+                    {">",  "jle"},
+                    {"<",  "jge"},
+                    {"f==", "jne"},
+                    {"f!=", "je"},
+                    {"f>=", "jb"},
+                    {"f<=", "ja"},
+                    {"f>",  "jbe"},
+                    {"f<",  "jae"}
+                };
+                Dictionary<string, string> cmptrues = new Dictionary<string, string> {
+                    {"==", "je"},
+                    {"!=", "jne"},
+                    {">=", "jge"},
+                    {"<=", "jle"},
+                    {">",  "jg"},
+                    {"<",  "jl"},
+                    {"f==", "je"},
+                    {"f!=", "jne"},
+                    {"f>=", "jae"},
+                    {"f<=", "jbe"},
+                    {"f>",  "ja"},
+                    {"f<",  "jb"}
+                };
                 if (cmp == "")
                 {
-                    switch (root.token.value)
-                    {
-                        case "==":
-                            _objProg.code.Append($"jne {falseTag}\n");
-                            break;
-                        case "!=":
-                            _objProg.code.Append($"je {falseTag}");
-                            break;
-                        case ">=":
-                            _objProg.code.Append($"jl {falseTag}\n");
-                            break;
-                        case "<=":
-                            _objProg.code.Append($"jg {falseTag}\n");
-                            break;
-                        case ">":
-                            _objProg.code.Append($"jle {falseTag}\n");
-                            break;
-                        case "<":
-                            _objProg.code.Append($"jge {falseTag}\n");
-                            break;
-                    }
+                    string value = cmpfalses[root.token.value];
+                    _objProg.code.Append($"{value} {falseTag}\n");
                 } else
                 {
-                    switch (root.token.value)
-                    {
-                        case "==":
-                            _objProg.code.Append($"je {cmp}\n");
-                            break;
-                        case "!=":
-                            _objProg.code.Append($"jne {cmp}\n");
-                            break;
-                        case ">=":
-                            _objProg.code.Append($"jge {cmp}\n");
-                            break;
-                        case "<=":
-                            _objProg.code.Append($"jle {cmp}\n");
-                            break;
-                        case ">":
-                            _objProg.code.Append($"jg {cmp}\n");
-                            break;
-                        case "<":
-                            _objProg.code.Append($"jl {cmp}\n");
-                            break;
-                    }
+                    string value = cmptrues[root.token.value];
+                    _objProg.code.Append($"{value} {cmp}\n");
                 }
-
-                //_objProg.code.Append($"false{falseTagIndex}:");
-                //falseTagIndex++;
-                //if (leftChild.type == NT.VAR && !(new string[] { "+", "-", "*", "/" }.Contains(root.token.value)))
-                //_objProg.code.Append($"mov [{leftChild.token.value}], eax\n");
             }
         }
         private (string, string) translationLeftRightNodes (CommonNode leftChild, CommonNode rightChild, int z_buffer)
@@ -1233,8 +1352,7 @@ namespace Qscript
                 if (!varSpace.PeekContainsKey(root.token.value) && _objProg.local == true)
                 {
                     _objProg.code.Append($"local {root.token.value} {classes} 0\n");
-                    if (type.type == NT.INDICATOR || DataBase.types.Keys.Contains(type.token.value)) localvarssize += 4;
-                    else localvarssize += DataBase.getStructSize(type.token.value, ref ProgramAst);
+                    localvarssize += DataBase.getTypeSize(type, ref ProgramAst);
                 }
                 if (!varSpace.AllContainsKey(root.token.value)) varSpace.AddVar(root.token.value, type);
             }
@@ -1392,24 +1510,26 @@ namespace Qscript
                 CommonNode leftChild = take(root, 0);
                 CommonNode rightChild = take(root, 1);
 
-                string leftInstruct = (DataBase.getFormulaNodeType(leftChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
-                string rightInstruct = (DataBase.getFormulaNodeType(rightChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
-
-
                 
                 Translation(leftChild, z_buffer + 1);
+                string leftInstruct = (DataBase.getFormulaNodeType(leftChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
                 //_objProg.code.Append($"{leftInstruct} xmm2, {regReturn}");
-                _objProg.code.Append($"push {regReturn}");
+                _objProg.code.Append($"push {regReturn}\n");
 
                 Translation(rightChild, z_buffer + 1);
-                _objProg.code.Append($"{rightInstruct} xmm1, {regReturn}");
-                _objProg.code.Append($"pop eax");
-                _objProg.code.Append($"{leftInstruct} xmm0, eax");
+                string rightInstruct = (DataBase.getFormulaNodeType(rightChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
+                _objProg.code.Append($"{rightInstruct} xmm1, {regReturn}\n");
+                _objProg.code.Append($"pop eax\n");
+                _objProg.code.Append($"{leftInstruct} xmm0, eax\n");
                 //_objProg.code.Append($"movss xmm0, xmm2");
 
                 //cvtss2si eax  <- xmm0 float128 -> int32
                 //cvtsi2ss xmm0 <- eax int32     -> float128
                 //movd     xmm0 <- eax float32   -> float128
+                //Console.WriteLine(leftInstruct + " : ");
+                //Program.PrintAST(leftChild, 0);
+                //Console.WriteLine(rightInstruct + " : ");
+                //Program.PrintAST(rightChild, 0);
 
                 switch (root.token.value)
                 {
@@ -1435,18 +1555,21 @@ namespace Qscript
                 CommonNode leftChild = take(root, 0);
                 CommonNode rightChild = take(root, 1);
 
-                string leftInstruct = (DataBase.getFormulaNodeType(leftChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
-                string rightInstruct = (DataBase.getFormulaNodeType(rightChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
-
                 Translation(leftChild, z_buffer + 1);
+                string leftInstruct = (DataBase.getFormulaNodeType(leftChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
                 //_objProg.code.Append($"{leftInstruct} xmm0, {regReturn}");
-                _objProg.code.Append($"push {regReturn}");
+                _objProg.code.Append($"push {regReturn}\n");
 
                 Translation(rightChild, z_buffer + 1);
-                //_objProg.code.Append($"{rightInstruct} xmm1, {regReturn}");
-                _objProg.code.Append($"{rightInstruct} xmm1, {regReturn}");
-                _objProg.code.Append($"pop eax");
-                _objProg.code.Append($"{leftInstruct} xmm0, eax");
+                string rightInstruct = (DataBase.getFormulaNodeType(rightChild, ref varSpace, ref ProgramAst).token.value == "float") ? "movd" : "cvtsi2ss";
+                _objProg.code.Append($"{rightInstruct} xmm1, {regReturn}\n");
+                _objProg.code.Append($"pop eax\n");
+                _objProg.code.Append($"{leftInstruct} xmm0, eax\n");
+
+                //Console.WriteLine(leftInstruct + " : ");
+                //Program.PrintAST(leftChild, 0);
+                //Console.WriteLine(rightInstruct + " : ");
+                //Program.PrintAST(rightChild, 0);
 
                 switch (root.token.value)
                 {
@@ -1460,7 +1583,7 @@ namespace Qscript
                 }
 
                 _objProg.code.Append($"movd .reg{regIndex++}, xmm0\n");
-                _objProg.code.Append($"mov [{leftChild.token.value}], .reg{regIndex-1}");
+                _objProg.code.Append($"mov [{leftChild.token.value}], .reg{regIndex-1}\n");
                 regReturn = $".reg{regIndex - 1}";
                 return;
             }
@@ -1504,16 +1627,16 @@ namespace Qscript
                     string[] strs = translationOffset(varChild, z_buffer, false);
                     
                     
-                    _objProg.code.Append($"mov .reg{regIndex++}safe, {strs[0]}\n");
-                    string safeReg = $".reg{regIndex-1}safe";
-                    _objProg.code.Append($"push {safeReg}\n");
+                    _objProg.code.Append($"mov .reg{regIndex++}, {strs[0]}\n");
+                    string reg = $".reg{regIndex-1}";
+                    //_objProg.code.Append($"push {safeReg}\n");
 
                     Translation(rightChild, z_buffer);
                     string rightReg = regReturn;
 
-                    _objProg.code.Append($"pop {safeReg}\n");
+                    //_objProg.code.Append($"pop {safeReg}\n");
 
-                    _objProg.code.Append($"mov {strs[1]} [{safeReg}], {rightReg}\n");
+                    _objProg.code.Append($"mov {strs[1]} [{reg}], {rightReg}\n");
                     return;
                 }
                 else if (varChild.type == NT.USEADDRESSVAR)
@@ -1564,9 +1687,9 @@ namespace Qscript
                 else if (rightChild.type == NT.CALL)
                 {
                     //regPrefer = "eax";
-                    if (varSpace.ContainsKey(rightChild.token.value) && !ProgramAst.resualtFunc.ContainsKey(rightChild.token.value))
+                    if (DataBase.isVarOfStruct(rightChild, ref varSpace, ref ProgramAst) && !ProgramAst.resualtFunc.ContainsKey(rightChild.token.value))
                     { 
-                        CommonNode type = varSpace.GetType(rightChild.token.value);
+                        CommonNode type = DataBase.externGetTypeVar(rightChild, ref varSpace, ref ProgramAst);
 
                         if (DataBase.types.ContainsKey(type.token.value) || type.type == NT.INDICATOR)
                         { translationCall(rightChild, z_buffer + 1); _objProg.code.Append($"mov {varString}, .reg{regIndex++}eax\n"); }
@@ -1574,7 +1697,7 @@ namespace Qscript
 
                         return; 
                     }
-
+                    
                     if (DataBase.types.ContainsKey(ProgramAst.resualtFunc[rightChild.token.value].token.value) || ProgramAst.resualtFunc[rightChild.token.value].type == NT.INDICATOR)
                     { translationCall(rightChild, z_buffer + 1); _objProg.code.Append($"mov {varString}, .reg{regIndex++}eax\n"); }
                     else translationCall(rightChild, z_buffer + 1, $"lea .reg{regIndex++}eax, {varString}\n");
@@ -1715,8 +1838,9 @@ namespace Qscript
                         //if (leftRegM != "eax")
                         //{regGen(regIndex++, rightRegType)}
                         _objProg.code.Append($"mov {regGen(regIndex++, rightRegType)}, {rightRegM}\n");
-                        string reg1 = regAdd($".reg{regIndex++}", leftRegType);
-                        _objProg.code.Append($"mov {reg1}, {leftRegM}\ncdq\n");
+                        string reg1 = regAdd($".reg{regIndex++}!", leftRegType);
+                        _objProg.code.Append($"mov {reg1}, {leftRegM}\n");
+                        _objProg.code.Append($"cdq\n");
                         _objProg.code.Append($"idiv {regGen(regIndex-2, rightRegType)}\n");
                         _objProg.code.Append($"mov .reg{regIndex++}, {reg1}\n");
                         _objProg.code.Append($"mov {leftRegM}, .reg{regIndex-1}\n");
@@ -1992,31 +2116,11 @@ namespace Qscript
                 if (leftChild.type == NT.VAR && !(new string[] { "+", "-", "*", "/" }.Contains(root.token.value)))
                     _objProg.code.Append($"movss [{leftChild.token.value}], xmm0\n");
             }
-        } // FIXME: Переделать как в биноперах
-        /*private void translationConst (CommonNode root, int  z_buffer)
-        {
-            CommonNode constValue = take(root, 0);
-
-            //_objProg.data.Append($"const_{constsIndex} db {root.token.value}");
-
-            if (constValue.type == NT.STRING)
-            {
-                consts.Add(root.token.value, $"const_{constsIndex}");
-                _objProg.data.Append($"{consts[root.token.value]} db {constValue.token.value}\n");
-                constsIndex++;
-            }
-            else if (constValue.type == NT.NUMBER)
-            {
-                consts.Add(root.token.value, $"const_{constsIndex}");
-                _objProg.data.Append($"{root.token.value} equ {constValue.token.value}\n");
-                constsIndex++;
-            }
-        } // DELETE: Удалить констант больше нет
-        */
+        }
         private void translationString (CommonNode root, int z_buffer)
         {
             root.token.value = root.token.value.Replace("\\n", "\n");//"', 13, 10, '");
-            root.token.value = root.token.value.Replace("\\t", "\t");//"', 9, '");
+            root.token.value = root.token.value.Replace("\\\\t", "\t");//"', 9, '");
             if (!stringConsts.Keys.Contains(root.token.value))
             {
                 stringConsts.Add(root.token.value, $"str_const_{stringConstsIndex}");
@@ -2037,7 +2141,7 @@ namespace Qscript
             //root.token.value = root.token.value.Remove(root.token.value.Length-1, 1).Remove(0, 2);
             
             root.token.value = root.token.value.Replace("\\n", "', 13, 10, '");
-            root.token.value = root.token.value.Replace("\\t", "', 9, '");
+            root.token.value = root.token.value.Replace("\\\\t", "', 9, '");
             if (!stringConsts.Keys.Contains("A" + root.token.value))
             {
                 stringConsts.Add("A" + root.token.value, $"str_const_{stringConstsIndex}");
@@ -2063,7 +2167,7 @@ namespace Qscript
             if (ProgramAst.classAbstracts.Contains(root.token.value)) return;
             if (ProgramAst.externStructs.Contains(root.token.value))
             {
-                _objProg.data.Append($"SIZE_{root.token.value.ToUpper()} = sizeof.{root.token.value}\n");
+                _objProg.data.Append($"SIZE_{root.token.value} = sizeof.{root.token.value}\n");
                 return;
             }
 
@@ -2087,6 +2191,22 @@ namespace Qscript
                     _objProg.code.Append($"    {child.token.value} dd 0\n");
                     offset += 4;
                     _size += 4;
+                }
+                else if (child.type == NT.VAR && child.childs[0].childs.Count == 1 && child.childs[0].childs[0].type == NT.STATICARRAY)
+                {
+                    int size_ = 1;
+                    int varsize = 0;
+                    if (DataBase.types.Keys.Contains(take(child, 0).token.value))
+                        varsize = DataBase.aligns[take(child, 0).token.value];
+                    else
+                        varsize = getStructSize(take(child, 0).token.value);
+                    size_ = varsize;
+                    foreach (var counter in child.childs[0].childs[0].childs)
+                        if (counter.type == NT.COUNTERARRAY) size_ *= Convert.ToInt32(counter.token.value);
+
+                    _objProg.code.Append($"    {child.token.value} rb {size_}\n");
+                    offset += size_;
+                    _size += size_;
                 }
                 else if (child.type == NT.VAR)
                 {
@@ -2116,7 +2236,8 @@ namespace Qscript
 
             _objProg.code.Append("ends\n");
 
-            _objProg.data.Append($"SIZE_{root.token.value.ToUpper()} = {_size}\n");//sizeof.{root.token.value}\n");
+            //Console.WriteLine($"SIZE_{root.token.value} = {_size}\n");
+            _objProg.data.Append($"SIZE_{root.token.value} = {_size}\n");//sizeof.{root.token.value}\n");
 
             setWriteData(CodeData.codeData);
         }
@@ -2189,7 +2310,7 @@ namespace Qscript
                     argsInline += ",";
                 }
             }
-
+            
             _objProg.code.Append($"macro {root.token.value} {argsInline}\n");
             _objProg.code.Append("{\n");
             Translation(take(root, 1), z_buffer + 1);
@@ -2198,6 +2319,7 @@ namespace Qscript
         }
         private void translationFunc (CommonNode root, int z_buffer)
         {
+            //Console.WriteLine($"; FUNC {root.token.value}\n");
             _objProg.code.Append($"; FUNC {root.token.value}\n");
             regPrefer = "";
             setWriteData(CodeData.procData);
@@ -2215,10 +2337,10 @@ namespace Qscript
             {
                 if (i != 0 && i != ((qsFunc)?1:0)) args += " , ";
                 if (signature.childs[i].token.value == "resualtPtr")
-                    args += $"{signature.childs[i].token.value}:DWORD";
+                    args += $"{signature.childs[i].token.value}:{DataBase.INDICATORtypearg}";
                 else if (signature.childs[i].childs[0].token.value == "string")
                 {
-                    args += $"{signature.childs[i].token.value}:DWORD";
+                    args += $"{signature.childs[i].token.value}:{DataBase.INDICATORtypearg}";
                     ProgramAst.typesArgsFunc[root.token.value].childs[i].childs[0].type = NT.INDICATOR;
                 }
                 else if (DataBase.typesarg.ContainsKey(signature.childs[i].childs[0].token.value) && signature.childs[i].childs[0].type == NT.INDICATOR)
@@ -2227,7 +2349,7 @@ namespace Qscript
                     args += $"{signature.childs[i].token.value}:{DataBase.typesarg[signature.childs[i].childs[0].token.value]}";
                 else
                     args += $"{signature.childs[i].token.value}:{signature.childs[i].childs[0].token.value}";
-                args += " ";
+                //args += " ";
             }
             int n;
             if (args.Length != 0)
@@ -2237,53 +2359,53 @@ namespace Qscript
 
             if (!root.token.value.StartsWith("qsr") && ModeApp == ModeApp.debug)
             {
-                _objProg.code.Append("push eax\n");
-                _objProg.code.Append("inc [s4$tacket]");
-                _objProg.code.Append("mov eax, [s2$tacket]\n");
-                _objProg.code.Append("cmp eax, 1\n");
-                _objProg.code.Append("jne .g\n");
+                _objProg.code.Append($"push {DataBase.LongAX}\n");
+                _objProg.code.Append($"inc [s4$tacket]");
+                _objProg.code.Append($"mov {DataBase.LongAX}, [s2$tacket]\n");
+                _objProg.code.Append($"cmp {DataBase.LongAX}, 1\n");
+                _objProg.code.Append($"jne .g\n");
                 stringConsts.Add(root.token.value, $"str_const_{stringConstsIndex}");
                 _objProg.stringsConsts.Append($"str_const_{stringConstsIndex++} du {getUnicodeString(root.token.value)}\n");
-                _objProg.code.Append($"lea esi, [{stringConsts[root.token.value]}]");
-                _objProg.code.Append("mov eax, [s1$tacket]\n");
-                _objProg.code.Append("cmp eax, 31\n");
-                _objProg.code.Append("jne .f\n");
-                _objProg.code.Append("mov ecx, 1\n");
-                _objProg.code.Append(".l:\n");
-                _objProg.code.Append("mov eax, ecx\n");
-                _objProg.code.Append("lea ebx, [s5$tacket]\n");
-                _objProg.code.Append("add ebx, eax\n");
-                _objProg.code.Append("xor edx, edx\nmov dl, byte [ebx]\n");
-                _objProg.code.Append("shl eax, 2\n");
-                _objProg.code.Append("lea ebx, [s0$tacket]\n");
-                _objProg.code.Append("add eax, ebx\n");
-                _objProg.code.Append("mov edi, dword [eax]\n");
-                _objProg.code.Append("mov eax, ecx\n");
-                _objProg.code.Append("dec eax\n");
-                _objProg.code.Append("lea ebx, [s5$tacket]\n");
-                _objProg.code.Append("add ebx, eax\n");
-                _objProg.code.Append("mov byte [ebx], dl\n");
-                _objProg.code.Append("shl eax, 2\n");
-                _objProg.code.Append("lea ebx, [s0$tacket]\n");
-                _objProg.code.Append("add eax, ebx\n");
-                _objProg.code.Append("mov dword [eax], edi\n");
-                _objProg.code.Append("inc ecx\n");
-                _objProg.code.Append("cmp ecx, 31\n");
-                _objProg.code.Append("jne .l\n");
-                _objProg.code.Append("dec [s1$tacket]\n");
-                _objProg.code.Append(".f:\n");
-                _objProg.code.Append("mov edx, [s1$tacket]\n");
-                _objProg.code.Append("lea ebx, [s5$tacket]\n");
-                _objProg.code.Append("add ebx, edx\n");
-                _objProg.code.Append("mov eax, [s4$tacket]\nmov byte [ebx], al\n");
-                _objProg.code.Append("shl edx, 2\n");
-                _objProg.code.Append("mov dword [s0$tacket+edx], esi\n");
-                _objProg.code.Append("mov eax, [s1$tacket]\n");
-                _objProg.code.Append("inc eax\n");
-                _objProg.code.Append("mov [s1$tacket], eax\n");
+                _objProg.code.Append($"lea {DataBase.LongSI}, [{stringConsts[root.token.value]}]");
+                _objProg.code.Append($"mov {DataBase.LongAX}, [s1$tacket]\n");
+                _objProg.code.Append($"cmp {DataBase.LongAX}, 31\n");
+                _objProg.code.Append($"jne .f\n");
+                _objProg.code.Append($"mov {DataBase.LongCX}, 1\n");
+                _objProg.code.Append($".l:\n");
+                _objProg.code.Append($"mov {DataBase.LongAX}, {DataBase.LongCX}\n");
+                _objProg.code.Append($"lea {DataBase.LongBX}, [s5$tacket]\n");
+                _objProg.code.Append($"add {DataBase.LongBX}, {DataBase.LongAX}\n");
+                _objProg.code.Append($"xor {DataBase.LongDX}, {DataBase.LongDX}\nmov dl, byte [{DataBase.LongBX}]\n");
+                _objProg.code.Append($"shl {DataBase.LongAX}, 2\n");
+                _objProg.code.Append($"lea {DataBase.LongBX}, [s0$tacket]\n");
+                _objProg.code.Append($"add {DataBase.LongAX}, {DataBase.LongBX}\n");
+                _objProg.code.Append($"mov {DataBase.LongDI}, dword [{DataBase.LongAX}]\n");
+                _objProg.code.Append($"mov {DataBase.LongAX}, {DataBase.LongCX}\n");
+                _objProg.code.Append($"dec {DataBase.LongAX}\n");
+                _objProg.code.Append($"lea {DataBase.LongBX}, [s5$tacket]\n");
+                _objProg.code.Append($"add {DataBase.LongBX}, {DataBase.LongAX}\n");
+                _objProg.code.Append($"mov byte [{DataBase.LongBX}], dl\n");
+                _objProg.code.Append($"shl {DataBase.LongAX}, 2\n");
+                _objProg.code.Append($"lea {DataBase.LongBX}, [s0$tacket]\n");
+                _objProg.code.Append($"add {DataBase.LongAX}, {DataBase.LongBX}\n");
+                _objProg.code.Append($"mov {DataBase.INDICATORtypearglow} [{DataBase.LongAX}], {DataBase.LongDI}\n");
+                _objProg.code.Append($"inc {DataBase.LongCX}\n");
+                _objProg.code.Append($"cmp {DataBase.LongCX}, 31\n");
+                _objProg.code.Append($"jne .l\n");
+                _objProg.code.Append($"dec [s1$tacket]\n");
+                _objProg.code.Append($".f:\n");
+                _objProg.code.Append($"mov {DataBase.LongDX}, [s1$tacket]\n");
+                _objProg.code.Append($"lea {DataBase.LongBX}, [s5$tacket]\n");
+                _objProg.code.Append($"add {DataBase.LongBX}, {DataBase.LongDX}\n");
+                _objProg.code.Append($"mov {DataBase.LongAX}, [s4$tacket]\nmov byte [{DataBase.LongBX}], al\n");
+                _objProg.code.Append($"shl {DataBase.LongDX}, 2\n");
+                _objProg.code.Append($"mov {DataBase.INDICATORtypearglow} [s0$tacket+{DataBase.LongDX}], {DataBase.LongSI}\n");
+                _objProg.code.Append($"mov {DataBase.LongAX}, [s1$tacket]\n");
+                _objProg.code.Append($"inc {DataBase.LongAX}\n");
+                _objProg.code.Append($"mov [s1$tacket], {DataBase.LongAX}\n");
 
                 _objProg.code.Append(".g:\n");
-                _objProg.code.Append("pop eax\n");
+                _objProg.code.Append($"pop {DataBase.LongDI}\n");
             }
             //localvars
             local();
@@ -2293,7 +2415,7 @@ namespace Qscript
             if (signature.childs.Count > 0 && qsFunc)
             {
                 translationVar(signature.childs[0], z_buffer + 2);
-                _objProg.code.Append($"    mov [{signature.childs[0].token.value}], eax");
+                _objProg.code.Append($"    mov [{signature.childs[0].token.value}], {DataBase.LongAX}");
             }
             varSpace.OpenSpace();
             foreach (CommonNode child in signature.childs) varSpace.AddVar(child.token.value, child.childs[0]);
@@ -2310,9 +2432,9 @@ namespace Qscript
             string prefix = "";
             if (ProgramAst.interruptionsFuncs.Contains(root.token.value)) prefix = "i";
             if (args.Length != 0)
-                _objProg.code.Data[n] = $"proc{prefix} {root.token.value} {localvarssize} {args}\n";
-            else _objProg.code.Data[n] = $"proc{prefix} {root.token.value} {localvarssize}\n";
-
+                _objProg.code.Data[n] = $"proc{prefix} {root.token.value} {localvarssize} {args}\n"; // {localvarssize}
+            else _objProg.code.Data[n] = $"proc{prefix} {root.token.value} {localvarssize}\n"; // {localvarssize}
+            
             if (!root.token.value.StartsWith("qsr") && ModeApp == ModeApp.debug) _objProg.code.Append("dec [s4$tacket]");
             if (ProgramAst.resualtFunc[root.token.value] == null || ProgramAst.resualtFunc[root.token.value].token.value == "void")
             {
@@ -2323,17 +2445,13 @@ namespace Qscript
             else
             {
                 _objProg.code.Append($".{root.token.value}.return:\n");
-                _objProg.code.Append($"    mov edi, [resualtPtr]\n");
-                _objProg.code.Append($"    test edi, edi\n");
+                _objProg.code.Append($"    mov {DataBase.LongDI}, [resualtPtr]\n");
+                _objProg.code.Append($"    test {DataBase.LongDI}, {DataBase.LongDI}\n");
                 _objProg.code.Append($"    jz .{root.token.value}.retn\n");
-                //_objProg.code.Append($"    mov edi, [resualtPtr]\n");
-                _objProg.code.Append($"    mov ecx, SIZE_{ProgramAst.resualtFunc[root.token.value].token.value.ToUpper()}/4\n");
+                _objProg.code.Append($"    mov {DataBase.LongCX}, SIZE_{ProgramAst.resualtFunc[root.token.value].token.value}/4\n");
                 _objProg.code.Append($"    rep movsd\n");
-                //_objProg.code.Append($"    lea eax, [resualtPtr]\n");
             }
             _objProg.code.Append($".{root.token.value}.retn:\n");
-            //_objProg.code.Append($"    leave\n");
-            //_objProg.code.Append($"    ret\n");
             _objProg.code.Append($"endp{prefix}\n");
             local();
             
@@ -2343,6 +2461,15 @@ namespace Qscript
         {
             //_objProg.code.Append($"; CALL {root.token.value}\n");
             //_objProg.code.Append($"precall\n");
+            if (DataBase.isVarOfStruct(root, ref varSpace, ref ProgramAst))
+            {
+                if (root.token.value.Contains('.'))
+                {
+                    root.token.value = $"[{root.token.value}]";
+                    //_objProg.code.Append($"mov {DataBase.LongAX}, [{root.token.value}]");
+                }
+            }
+
             CommonNode signatureCall = take(root, 0);
             CommonNode firstArg = null;
             bool qsFunc = ProgramAst.qsFunction.Contains(root.token.value);
@@ -2402,19 +2529,31 @@ namespace Qscript
             //Console.WriteLine(root.token.value);
             //if (ProgramAst.resualtFunc[root.token.value] != null) Console.WriteLine(ProgramAst.resualtFunc[root.token.value].token.value);
             string regForArgs = $".reg{regIndex++}{regPrefer}";
+            int argscount = 0;
+            int shadowSpace = GetShadowSpace(signatureCall);
             for (int i = signatureCall.childs.Count - 1; i >= ((qsFunc)?1:0); i--)
-            {
+            {  // RCX/XMM0, RDX/XMM1, R8/XMM2, R9/XMM3
                 CommonNode size = DataBase.getFormulaNodeType(signatureCall.childs[i], ref varSpace, ref ProgramAst);
 
                 if (signatureCall.childs[i].type == NT.STRING)
                 {
                     Translation(take(signatureCall, i), z_buffer + 1);
-                    _objProg.code.Append($"push {stringConsts[signatureCall.childs[i].token.value]}\n");
+                    if (DataBase.MainBitDepth == 32) _objProg.code.Append($"push {stringConsts[signatureCall.childs[i].token.value]}\n");
+                    else if (argscount == 0) _objProg.code.Append($"mov rcx, {stringConsts[signatureCall.childs[i].token.value]}\n");
+                    else if (argscount == 1) _objProg.code.Append($"mov rdx, {stringConsts[signatureCall.childs[i].token.value]}\n");
+                    else if (argscount == 2) _objProg.code.Append($"mov r8, {stringConsts[signatureCall.childs[i].token.value]}\n");
+                    else if (argscount == 3) _objProg.code.Append($"mov r9, {stringConsts[signatureCall.childs[i].token.value]}\n");
+                    else _objProg.code.Append($"mov qword [rsp+{argscount*8}], {stringConsts[signatureCall.childs[i].token.value]}\n");
                 }
                 else if (signatureCall.childs[i].type == NT.ASTRING)
                 {
                     Translation(take(signatureCall, i), z_buffer + 1);
-                    _objProg.code.Append($"push {stringConsts["A" + signatureCall.childs[i].token.value]}\n");
+                    if (DataBase.MainBitDepth == 32) _objProg.code.Append($"push {stringConsts["A" + signatureCall.childs[i].token.value]}\n");
+                    else if (argscount == 0) _objProg.code.Append($"mov rcx, {stringConsts["A" + signatureCall.childs[i].token.value]}\n");
+                    else if (argscount == 1) _objProg.code.Append($"mov rdx, {stringConsts["A" + signatureCall.childs[i].token.value]}\n");
+                    else if (argscount == 2) _objProg.code.Append($"mov r8, {stringConsts["A" + signatureCall.childs[i].token.value]}\n");
+                    else if (argscount == 3) _objProg.code.Append($"mov r9, {stringConsts["A" + signatureCall.childs[i].token.value]}\n");
+                    else _objProg.code.Append($"mov qword [rsp+{argscount*8}], {stringConsts["A" + signatureCall.childs[i].token.value]}\n");
                 }
                 else
                 {
@@ -2422,31 +2561,46 @@ namespace Qscript
                     if (!regReturn.EndsWith("qword") && !regReturn.EndsWith("dword")
                         && (regReturn.EndsWith("word") || regReturn.EndsWith("byte")))
                     {
-                        _objProg.code.Append($"movzx .reg{regIndex++}, {regReturn}");
-                        regReturn = $".reg{regIndex - 1}";
+                        //if (argscount > 4 && DataBase.MainBitDepth == 32)
+                        //{
+                            _objProg.code.Append($"movzx .reg{regIndex++}, {regReturn}");
+                            regReturn = $".reg{regIndex - 1}";
+                        //}
                     }
-                    _objProg.code.Append($"push {regReturn}");
+                    if (DataBase.MainBitDepth == 32) _objProg.code.Append($"push {regReturn}");
+                    else if (argscount == 0) _objProg.code.Append($"mov rcx, {regReturn}\n");
+                    else if (argscount == 1) _objProg.code.Append($"mov rdx, {regReturn}\n");
+                    else if (argscount == 2) _objProg.code.Append($"mov r8, {regReturn}\n");
+                    else if (argscount == 3) _objProg.code.Append($"mov r9, {regReturn}\n");
+                    else _objProg.code.Append($"mov qword [rsp+{argscount*8}], {regReturn}\n");
                 }
 
+                argscount++;
             }
             //Console.WriteLine("--end");
             if (resualtPtr != null)
             {
                 _objProg.code.Append(resualtPtr);
-                _objProg.code.Append($"push {resualtPtr.Split(' ', ',')[1]}\n");
+                //_objProg.code.Append($"push {resualtPtr.Split(' ', ',')[1]}\n");
+                if (argscount < 4 && DataBase.MainBitDepth == 32) _objProg.code.Append($"push {resualtPtr.Split(' ', ',')[1]}");
+                else if (argscount == 0) _objProg.code.Append($"mov rcx, {resualtPtr.Split(' ', ',')[1]}\n");
+                else if (argscount == 1) _objProg.code.Append($"mov rdx, {resualtPtr.Split(' ', ',')[1]}\n");
+                else if (argscount == 2) _objProg.code.Append($"mov r8, {resualtPtr.Split(' ', ',')[1]}\n");
+                else if (argscount == 3) _objProg.code.Append($"mov r9, {resualtPtr.Split(' ', ',')[1]}\n");
+                else _objProg.code.Append($"mov rax, {resualtPtr.Split(' ', ',')[1]}\nmov qword [rsp+{argscount*8}], rax\n");
             }
             //regPrefer = "eax";
             regPrefer = "";
             if (qsFunc && firstArg != null)
             {
                 if (firstArg.type == NT.VAR && !DataBase.typesarg.Keys.Contains(ProgramAst.typesArgsFunc[root.token.value].childs[0].childs[0].token.value) && ProgramAst.varTypes[firstArg.token.value].type == NT.INDICATOR)
-                    _objProg.code.Append($"mov eax, [{firstArg.token.value}]\n");
+                    _objProg.code.Append($"mov {DataBase.LongAX}, [{firstArg.token.value}]\n");
                 else if (firstArg.type == NT.VAR && !DataBase.typesarg.Keys.Contains(ProgramAst.typesArgsFunc[root.token.value].childs[0].childs[0].token.value))
-                    _objProg.code.Append($"lea eax, [{firstArg.token.value}]\n");
+                    _objProg.code.Append($"lea {DataBase.LongAX}, [{firstArg.token.value}]\n");
                 else if (firstArg.type == NT.STRING)
                 {
                     Translation(firstArg, z_buffer + 1);
-                    _objProg.code.Append($"lea eax, [{stringConsts[firstArg.token.value]}]\n");
+                    _objProg.code.Append($"lea {DataBase.LongAX}, [{stringConsts[firstArg.token.value]}]\n");
                 }
                 else if (firstArg.type == NT.VAR && firstArg.childs.Count > 0 && firstArg.childs[0].type == NT.OFFSET)
                     Translation(firstArg, z_buffer + 1);
@@ -2469,7 +2623,11 @@ namespace Qscript
             {
                 _objProg.code.Append($"call [{root.token.value}]\n");
             }
-            else _objProg.code.Append($"call {root.token.value}\nadd esp, {Convert.ToString(signatureCall.childs.Count * 4)}\n"); // \nadd esp, {Convert.ToString(signatureCall.childs.Count*4)}
+            else
+            {
+                _objProg.code.Append($"call {root.token.value}\n");
+                if (DataBase.MainBitDepth == 32) _objProg.code.Append($"add esp, {Convert.ToString((signatureCall.childs.Count + ((resualtPtr != null) ? 1 : 0)) * 4)}\n");
+            }//\nadd esp, {Convert.ToString((signatureCall.childs.Count+((resualtPtr != null) ? 1 : 0)) * 4)}
 
             try
             {
@@ -2548,7 +2706,7 @@ namespace Qscript
                     case "dd": sizeConst = "4"; break;
                 }
             }
-            else sizeConst = $"SIZE_{type.token.value.ToUpper()}";
+            else sizeConst = $"SIZE_{type.token.value}";
             //classes = type.token.value;
             //string sizeConst = $"sizeof.{name}";
             return sizeConst;
@@ -2630,25 +2788,54 @@ namespace Qscript
             return root;
         }
 
+        private static int GetShadowSpace(CommonNode signatureNode)
+        { 
+            int shadowSpace = 32;
+            if (signatureNode.childs.Count > 4) shadowSpace += (signatureNode.childs.Count - 4) * 8;
+            return shadowSpace;
+        }
+
         private int getStructSize(string type)
         {
             int size = 0;
 
             foreach (var _var in ProgramAst.structs[type].Values)
             {
-                if (_var.type == NT.INDICATOR) size += 4;
+                if (_var.type == NT.INDICATOR)
+                {
+                    if (_var.childs.Count != 0 && _var.childs[0].type == NT.STATICARRAY)
+                    {
+                        foreach (var counter in _var.childs[0].childs)
+                            size += 4 * Convert.ToInt32(counter.token.value);
+                    }
+                    else size += 4;
+                }
                 else if (DataBase.types.ContainsKey(_var.token.value))
                 {
                     string classsize = DataBase.types[_var.token.value];
-                    if (classsize == "dq") size += 8;
-                    else if (classsize == "dd") size += 4;
-                    else if (classsize == "dw") size += 2;
-                    else if (classsize == "db") size += 1;
+                    int varsize = 0;
+                    if (classsize == "dq") varsize = 8;
+                    else if (classsize == "dd") varsize = 4;
+                    else if (classsize == "dw") varsize = 2;
+                    else if (classsize == "db") varsize = 1;
+
+                    if (_var.childs.Count != 0 && _var.childs[0].type == NT.STATICARRAY)
+                    {
+                        foreach (var counter in _var.childs[0].childs)
+                            size += varsize * Convert.ToInt32(counter.token.value);
+                    }
+                    else size += varsize;
                 }
                 else if (_var.token.value == "dq") size += 8;
                 else if (_var.token.value == "dd") size += 4;
                 else if (_var.token.value == "dw") size += 2;
                 else if (_var.token.value == "db") size += 1;
+                else if (_var.childs.Count != 0 && _var.childs[0].type == NT.STATICARRAY)
+                {
+                    int varsize = getStructSize(_var.token.value);
+                    foreach (var counter in _var.childs[0].childs)
+                        size += varsize * Convert.ToInt32(counter.token.value);
+                }
                 else size += getStructSize(_var.token.value);
             }
 
@@ -2781,13 +2968,25 @@ namespace Qscript
             file += _objProg.procData.ToString();
             if (sections) file += "ret\n";
 
-            
+
             if (sections && (typeApp == TypeApp.program || _objProg.data.Length != 0 || _objProg.stringsConsts.Length != 0))
+            {
                 file += "\nsection '.data' data readable writable\ns0$tacket dd 32 dup(0)\ns1$tacket dd 1\ns2$tacket dd 1\n" +
                     "s4$tacket dd 0\ns5$tacket db 32 dup(0)\ns6$tacket dd 1\n";
+                file += $"  dd {Syntax.code.strings.Count}\n";
+                foreach (var child in Syntax.code.strings)
+                {
+                    string finalName = child.Key;
+                    stringConsts.Add(finalName, $"str_const_{stringConstsIndex}");
+                    _objProg.stringsConsts.Append($"str_const_{stringConstsIndex++} du {getUnicodeString(finalName)}\n");
+
+                    file += $"  dd str_const_{stringConstsIndex-1}, {child.Value.Count}\n";
+                }
+            }
             int offset = 0;
             foreach (string str in _objProg.data.Data)
             {
+                if (str.Trim() == "") continue;
                 try
                 {
                     int size;
